@@ -2,7 +2,9 @@ import { cardUrl } from '@/lib/cards/form-state'
 import { parseNumber } from '@/lib/cards/input'
 import type { OpenBlocker } from '@/lib/cards/open-items'
 import type { WaitingOn } from '@/lib/cards/workflow'
+import { OPEN_COUNT_CAP } from '@/lib/notifications/limits'
 import type { Addressees, ThreadEntry, ThreadPerson } from './data'
+import { HINT_NUMBERS } from './limits'
 
 // What the card page says about each kind of thread entry, as pure functions of the data: no database, safe in the browser,
 // tested without one. Stage and role names are shown as stored.
@@ -228,25 +230,73 @@ export function waitingLine(w: WaitingOn, stageName: string): { who: WaitingWho;
   return { who, lead: `, the role that acts in ${stageName}.`, entry: null, after: '' }
 }
 
-const kindsOf = (open: OpenBlocker[]) => ({ questions: open.some((o) => o.kind === 'question'), decisions: open.some((o) => o.kind === 'decision') })
+/** What kinds of entry hold a card: from all of them (`openHolds` reads it in the same bounded query as the count), not only the rows shown. */
+export type Kinds = { questions: boolean; decisions: boolean }
+const kindsOf = (open: OpenBlocker[]): Kinds => ({ questions: open.some((o) => o.kind === 'question'), decisions: open.some((o) => o.kind === 'decision') })
 
-/** The callout of the "Waiting on" sheet: `{lead}` then the entry numbers (linked by the page), then `{tail}`. Null when nothing blocks. */
-export function blockingLine(open: OpenBlocker[]): { lead: string; numbers: number[]; tail: string } | null {
-  if (open.length === 0) return null
-  const { questions, decisions } = kindsOf(open)
-  const them = open.length > 1 ? 'they are' : 'it is'
-  const end = questions && !decisions ? 'answered or withdrawn' : 'resolved'
-  return {
-    lead: 'Blocking: ',
-    numbers: open.map((o) => o.number),
-    tail: `. Moving forward, Send for approval and Approve are refused until ${them} ${end}.`,
-  }
+const THOUSAND = OPEN_COUNT_CAP.toLocaleString('en-US')
+
+/**
+ * The first sentence of the "Waiting on" callout: "Blocking: 3 open items stop Moving forward, Send for approval and Approve until
+ * they are answered, picked or withdrawn." The count is `openHolds`' (capped at 1,000: "more than 1,000"). Null when nothing blocks.
+ * What ends the hold is named by the kinds that block: questions are answered or withdrawn, Decisions picked or withdrawn.
+ */
+export function blockingSummary(open: { count: number; capped: boolean }, kinds: Kinds): string | null {
+  if (open.count <= 0 && !open.capped) return null
+  const { questions, decisions } = kinds
+  const end = questions && decisions ? 'answered, picked or withdrawn' : decisions ? 'picked or withdrawn' : 'answered or withdrawn'
+  const one = open.count === 1 && !open.capped
+  const how = open.capped ? `more than ${THOUSAND} open items stop` : one ? '1 open item stops' : `${open.count.toLocaleString('en-US')} open items stop`
+  return `Blocking: ${how} Moving forward, Send for approval and Approve until ${one ? 'it is' : 'they are'} ${end}.`
 }
 
-/** The short hint at the top of the actions panel: "Blocked by m5, m7: see Waiting on." (the page links the numbers; the full sentence is in the Waiting on sheet). Null when nothing blocks. */
-export function blockingHint(open: OpenBlocker[]): { lead: string; numbers: number[]; tail: string } | null {
-  if (open.length === 0) return null
-  return { lead: 'Blocked by ', numbers: open.map((o) => o.number), tail: ': see Waiting on.' }
+/** The last line of the holds list: "and 2,980 more. The thread lists every entry."; null when every hold is listed. */
+export function holdsMoreLine(shown: number, open: { count: number; capped: boolean }): string | null {
+  const rest = open.count - shown
+  if (open.capped) return 'and many more. The thread lists every entry.'
+  return rest > 0 ? `and ${rest.toLocaleString('en-US')} more. The thread lists every entry.` : null
+}
+
+/** The first `max` numbers and how many more there are: what the hint and the board's Blocking badge name. */
+export function shortNumbers(numbers: number[], max: number): { shown: number[]; more: number } {
+  return { shown: numbers.slice(0, max), more: Math.max(numbers.length - max, 0) }
+}
+
+/** " and 17 more", or "" when none (the words after the last number). */
+export const moreWords = (more: number) => (more > 0 ? ` and ${more.toLocaleString('en-US')} more` : '')
+
+/** "m5, m7, m9 and 17 more": the plain text of `shortNumbers`, for a screen reader on the board's Blocking badge. */
+export function shortNumbersText(numbers: number[], max: number): string {
+  const { shown, more } = shortNumbers(numbers, max)
+  return `${shown.map((n) => `m${n}`).join(', ')}${moreWords(more)}`
+}
+
+/**
+ * The short hint at the top of the actions panel: "Blocked by m5, m7, m9 and 17 more: see Waiting on." At most `HINT_NUMBERS` numbers
+ * (the page links them), then "and N more"; the full list, 20 at most, is in the Waiting on sheet. Null when nothing blocks.
+ */
+export function blockingHint(facts: BlockingFacts): { lead: string; numbers: number[]; more: string; tail: string } | null {
+  if (facts.count <= 0 && !facts.capped) return null
+  const numbers = facts.numbers.slice(0, HINT_NUMBERS)
+  const rest = facts.count - numbers.length
+  const more = facts.capped ? ' and many more' : moreWords(Math.max(rest, 0))
+  return { lead: 'Blocked by ', numbers, more, tail: ': see Waiting on.' }
+}
+
+/**
+ * What the card page says about the holds, from ONE source: `openHolds`' answer (the first 20 rows, the total counted up to 1,000).
+ * The numbers (lowest first) and kinds are those of the rows read, the count and `capped` are the total. When the holds could not be
+ * read, the card's own list of open numbers stands in, cut to the same 20 and 1,000, so the page never holds more than that.
+ */
+export type BlockingFacts = { numbers: number[]; kinds: Kinds; count: number; capped: boolean }
+export function blockingFacts(
+  holds: { items: { number: number; kind: 'question' | 'decision' }[]; count: number; countCapped: boolean; kinds?: Kinds } | null,
+  fallback: OpenBlocker[],
+): BlockingFacts {
+  // `openHolds` always gives the kinds of ALL the open holds; without them (a caller that has only the rows) the rows' own are used.
+  if (holds) return { numbers: holds.items.map((h) => h.number), kinds: holds.kinds ?? kindsOf(holds.items), count: holds.count, capped: holds.countCapped }
+  const shown = fallback.slice(0, 20)
+  return { numbers: shown.map((o) => o.number), kinds: kindsOf(fallback), count: Math.min(fallback.length, OPEN_COUNT_CAP), capped: fallback.length > OPEN_COUNT_CAP }
 }
 
 /**

@@ -24,7 +24,7 @@ const reasonHint = `(up to ${BLOCK_REASON_MAX.toLocaleString('en-US')} character
  * A native details element in the quiet look of the criteria's tools: closed until asked for, open once its form has
  * answered, until the person closes it. Without JavaScript the server render of an answer arrives open.
  */
-export function Panel({ summary, hidden, answered, answer, children }: { summary: string; hidden?: string; answered: boolean; answer: unknown; children: ReactNode }) {
+export function Panel({ summary, hidden, answered, answer, children }: { summary: string; hidden?: ReactNode; answered: boolean; answer: unknown; children: ReactNode }) {
   const [open, setOpen] = useState(answered)
   const [seen, setSeen] = useState(answer)
   if (answer !== seen) {

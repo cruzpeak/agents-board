@@ -1027,7 +1027,12 @@ export type Hold = {
   number: number
   kind: 'question' | 'decision'
   askedBy: ThreadPerson
-  addressee: { kind: 'user'; user: ThreadPerson } | { kind: 'role'; role: ThreadRole }
+  /** The asker is a disabled user: they cannot withdraw it. Read from the row `openHolds` already joins. */
+  askedByDisabled: boolean
+  /** The asker is the owner (who can always answer and withdraw, decision 34): the page does not name him twice. */
+  askedByOwner: boolean
+  /** Who it is put to. A user may be disabled and a role archived: then they cannot answer (the page says so, `holdLine`). */
+  addressee: { kind: 'user'; user: ThreadPerson; disabled: boolean; owner: boolean } | { kind: 'role'; role: ThreadRole; archived: boolean }
   youCan: { answer: boolean; withdraw: boolean } | { pick: boolean; withdraw: boolean }
 }
 
@@ -1044,7 +1049,7 @@ export async function openHolds(
   slug: string,
   cardNumber: unknown,
   o: { limit: number },
-): Promise<{ ok: true; value: { items: Hold[]; count: number; countCapped: boolean } } | { ok: false; reason: 'not-found' }> {
+): Promise<{ ok: true; value: { items: Hold[]; count: number; countCapped: boolean; kinds: { questions: boolean; decisions: boolean } } } | { ok: false; reason: 'not-found' }> {
   const found = await readCard(db, actor, slug, cardNumber)
   if (!found) return NOT_FOUND
   const { project, card } = found
@@ -1064,13 +1069,18 @@ export async function openHolds(
         authorName: author.displayName,
         authorHandle: author.handle,
         authorKind: author.kind,
+        authorDisabledAt: author.disabledAt,
+        authorIsOwner: author.isOwner,
         userId: addressedUser.id,
         userName: addressedUser.displayName,
         userHandle: addressedUser.handle,
         userKind: addressedUser.kind,
+        userDisabledAt: addressedUser.disabledAt,
+        userIsOwner: addressedUser.isOwner,
         roleId: addressedRole.id,
         roleKey: addressedRole.key,
         roleName: addressedRole.name,
+        roleArchivedAt: addressedRole.archivedAt,
       })
       .from(cardEntries)
       .innerJoin(author, eq(author.id, cardEntries.authorUserId))
@@ -1079,8 +1089,12 @@ export async function openHolds(
       .where(where)
       .orderBy(asc(cardEntries.number))
       .limit(limit)
-  const bounded = db.select({ one: sql<number>`1`.as('one') }).from(cardEntries).where(where).limit(OPEN_COUNT_CAP + 1).as('bounded')
-  const [counted] = await db.select({ n: sql<number>`count(*)::int` }).from(bounded)
+  // The count and the KINDS of the open holds come from the same bounded read (at most OPEN_COUNT_CAP + 1 rows), so the page's sentence
+  // ("answered", "picked", "withdrawn") names what all of them need, not only the 20 shown.
+  const bounded = db.select({ kind: cardEntries.kind }).from(cardEntries).where(where).limit(OPEN_COUNT_CAP + 1).as('bounded')
+  const [counted] = await db
+    .select({ n: sql<number>`count(*)::int`, questions: sql<boolean>`coalesce(bool_or(${bounded.kind} = 'question'), false)`, decisions: sql<boolean>`coalesce(bool_or(${bounded.kind} = 'decision'), false)` })
+    .from(bounded)
   const total = counted?.n ?? 0
   const archived = card.archivedAt !== null
   const held = await db
@@ -1103,10 +1117,12 @@ export async function openHolds(
     const askedBy: ThreadPerson = { id: r.authorId, displayName: r.authorName, handle: r.authorHandle, kind: r.authorKind }
     const addressee: Hold['addressee'] =
       r.userId !== null
-        ? { kind: 'user', user: { id: r.userId, displayName: r.userName!, handle: r.userHandle!, kind: r.userKind! } }
-        : { kind: 'role', role: { id: r.roleId!, key: r.roleKey!, name: r.roleName! } }
+        ? { kind: 'user', user: { id: r.userId, displayName: r.userName!, handle: r.userHandle!, kind: r.userKind! }, disabled: r.userDisabledAt !== null, owner: r.userIsOwner === true }
+        : { kind: 'role', role: { id: r.roleId!, key: r.roleKey!, name: r.roleName! }, archived: r.roleArchivedAt !== null }
+    const askedByDisabled = r.authorDisabledAt !== null
+    const askedByOwner = r.authorIsOwner
     if (r.kind === 'decision') {
-      return { number: r.number, kind: 'decision', askedBy, addressee, youCan: { pick: !archived && project.canApprove, withdraw: !archived && canWithdrawDecision(me, r) } }
+      return { number: r.number, kind: 'decision', askedBy, askedByDisabled, askedByOwner, addressee, youCan: { pick: !archived && project.canApprove, withdraw: !archived && canWithdrawDecision(me, r) } }
     }
     // The same inputs the write gives `canAnswerQuestion`: the addressed role's key only when the reader holds it.
     const holds = r.addressedRoleId !== null && heldIds.has(r.addressedRoleId)
@@ -1114,11 +1130,16 @@ export async function openHolds(
       number: r.number,
       kind: 'question',
       askedBy,
+      askedByDisabled,
+      askedByOwner,
       addressee,
       youCan: { answer: !archived && canAnswerQuestion(me, r, holds, holds ? r.roleKey : null), withdraw: !archived && canWithdrawQuestion(me, r) },
     }
   })
-  return { ok: true, value: { items, count: Math.min(total, OPEN_COUNT_CAP), countCapped: total > OPEN_COUNT_CAP } }
+  return {
+    ok: true,
+    value: { items, count: Math.min(total, OPEN_COUNT_CAP), countCapped: total > OPEN_COUNT_CAP, kinds: { questions: counted?.questions === true, decisions: counted?.decisions === true } },
+  }
 }
 
 /**

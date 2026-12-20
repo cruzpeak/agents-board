@@ -1,5 +1,5 @@
 import 'server-only'
-import { and, asc, eq, isNull, sql, type SQL } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import { writeAudit } from '@/lib/audit'
 import { openProject } from '@/lib/cards/data'
@@ -22,6 +22,7 @@ import { parseSlug } from '@/lib/members/input'
 import { visibleTo, type Actor } from '@/lib/projects/data'
 import { canAnswerQuestion, canWithdrawQuestion, type ThreadPerson } from '@/lib/threads/data'
 import { parseUuid } from '@/lib/uuid'
+import { isInboxPageCursor, type InboxPageCursor } from './inbox-cursor'
 import { OPEN_COUNT_CAP, inboxLimit } from './limits'
 import { viaRoleVisible } from './visibility'
 
@@ -41,16 +42,36 @@ type EntryKind = typeof cardEntries.$inferSelect.kind
  * card is hidden, not closed: it comes back on restore).
  */
 export function openInboxWhere(userId: string, projectId: string): SQL {
-  return and(openInboxRows(userId, projectId), isNull(cards.archivedAt))!
+  return and(openInboxCore(userId), eq(notifications.projectId, projectId))!
 }
 
 /**
  * The part of `openInboxWhere` that is about the notification row alone: the member's, in the project, open, and visible through
- * its role. `openInboxWhere` adds the card (not archived). `listInbox` puts that last condition inside the lateral lookup of the
- * item's card, so the page reads the notifications in the order of their index and looks each card and entry up by key.
+ * its role. `listInbox` puts the archived-card condition inside the lateral lookup of the item's card (task A8d), so the page reads
+ * the notifications in the order of their index and looks each card and entry up by key. Built on the same core as every other
+ * inbox query: there is one text of the rule.
  */
 function openInboxRows(userId: string, projectId: string): SQL {
-  return and(eq(notifications.userId, userId), eq(notifications.projectId, projectId), isNull(notifications.closedAt), viaRoleVisible())!
+  return and(openInboxCoreRows(userId), eq(notifications.projectId, projectId))!
+}
+
+/**
+ * The core of the ONE inbox rule, without a project: the member's, open, not on an archived card, and by name or through a role the
+ * member still holds (`viaRoleVisible`). The query must join `cards`. The cross-project reads (`listInboxAll`, `countInboxAll`) add
+ * the project visibility rule (`visibleTo`, joined on `projects`), which is access, not a second inbox rule. No other file builds an
+ * inbox predicate (`tests/notifications-imports.test.ts`).
+ */
+export function openInboxCore(userId: string): SQL {
+  return and(openInboxCoreRows(userId), isNull(cards.archivedAt))!
+}
+
+/**
+ * The part of `openInboxCore` that is about the notification row alone: the member's, open, and visible through its role. A query
+ * that looks the item's card up by key (`listInboxAll`, which puts the archived-card condition inside that lookup) uses this and
+ * names the card condition itself; every other query uses `openInboxCore`.
+ */
+function openInboxCoreRows(userId: string): SQL {
+  return and(eq(notifications.userId, userId), isNull(notifications.closedAt), viaRoleVisible())!
 }
 
 /** The roles the member holds in the project now, archived roles left out. One statement. */
@@ -324,4 +345,291 @@ export async function dismissNotification(
     })
     return { ok: true as const, value: { card, entry, changed: true, closedHow: 'dismissed' as const } }
   })
+}
+
+// ---------------------------------------------------------------- the owner's inbox page (task A9)
+
+export type { InboxPageCursor } from './inbox-cursor'
+
+export type OwnerInboxItem = InboxItem & {
+  project: { slug: string; name: string }
+  /** The question's addressee, for "Only <addressee> can answer it"; null for every other cause. */
+  addressee: { kind: 'user'; user: ThreadPerson } | { kind: 'role'; role: { key: string; name: string } } | null
+  /** Where this item sits in the page's order: the `before` of the next page. */
+  pageCursor: InboxPageCursor
+}
+
+const EMPTY_PAGE = { items: [] as OwnerInboxItem[], hasMore: false, openCount: 0, openCountCapped: false }
+
+/** The roles the member holds now (archived roles left out) in any of the projects, as role ids. One statement. */
+async function heldRoleIdsIn(db: Db, userId: string, projectIds: string[]): Promise<Set<string>> {
+  if (projectIds.length === 0) return new Set()
+  const rows = await db
+    .select({ id: projectMemberRoles.roleId })
+    .from(projectMemberRoles)
+    .innerJoin(projectMembers, eq(projectMembers.id, projectMemberRoles.memberId))
+    .innerJoin(projectRoles, eq(projectRoles.id, projectMemberRoles.roleId))
+    .where(
+      and(
+        inArray(projectMemberRoles.projectId, projectIds),
+        eq(projectMembers.projectId, projectMemberRoles.projectId),
+        eq(projectMembers.userId, userId),
+        eq(projectRoles.projectId, projectMemberRoles.projectId),
+        isNull(projectRoles.archivedAt),
+      ),
+    )
+  return new Set(rows.map((r) => r.id))
+}
+
+/**
+ * The actor's open items in every project they can see, newest first ((created_at, id) descending), before `before` when given,
+ * at most `limit` (1 to 100), with `hasMore` and the count of all of them up to `OPEN_COUNT_CAP` with `capped`. The rule is
+ * `openInboxCore` (the same text as `listInbox` and `countInbox`) plus the project visibility rule (`visibleTo`: not archived, the
+ * owner or a member, the actor enabled). Plain `Db`, no lock, writes nothing. Four statements: the page (limit + 1 rows), the held
+ * roles in the projects of the page (for `youCan`), the count. A disabled or unknown actor gets an empty page and 0. A `before`
+ * that is not exactly a cursor `inbox-cursor.ts` made is ignored (the newest page).
+ */
+export async function listInboxAll(
+  db: Db,
+  actor: Actor,
+  o: { before?: InboxPageCursor; limit: number },
+): Promise<{ items: OwnerInboxItem[]; hasMore: boolean; openCount: number; openCountCapped: boolean }> {
+  if (!parseUuid(actor.id)) return EMPTY_PAGE
+  const limit = inboxLimit(o.limit)
+  const rows = await inboxPageQuery(db, actor, o)
+  return shapePage(db, actor, rows, limit)
+}
+
+/**
+ * The statement of the page: the actor's visible open items, newest first, `limit + 1` rows. **How it is read:** the index
+ * `notifications_user_open_recent_idx (user_id, created_at desc, id desc) where closed_at is null` gives the actor's open rows already
+ * in the order of the page, so the plan is an index scan (a range after `before`) under a Limit with no Sort over all the rows; each
+ * row found is then looked up by key for its card and entry and tested against the visibility rules (project, archived card, role),
+ * and the scan stops once 51 rows pass. Rows that are hidden (archived card, lost or archived role) are still walked on the way: the
+ * cost is the page plus the hidden rows in front of it. Exported so a test can ask the database for the plan.
+ */
+export function inboxPageQuery(db: Db, actor: Actor, o: { before?: InboxPageCursor; limit: number }) {
+  const rule = visibleTo(db, actor.id)
+  const limit = inboxLimit(o.limit)
+  const before = o.before && isInboxPageCursor(o.before) ? o.before : undefined
+  const author = alias(users, 'author')
+  const via = alias(projectRoles, 'via_role')
+  const addressed = alias(projectRoles, 'addressed_role')
+  const addressedUser = alias(users, 'addressed_user')
+  const closer = alias(users, 'closer')
+  // The item's card and its entry are looked up by key from each notification (a lateral subquery with `limit 1` cannot be flattened
+  // into the join, so the plan walks the actor's open notifications in the order of `notifications_user_open_recent_idx` and stops
+  // once the page is full: no Sort over all of them, since that index already has them newest first). As plain joins the
+  // planner could start from the entries instead and read every entry of every card an item points at: on the shared local database
+  // 5,000 items cost 0.4 s that way, and 12 ms through these lookups (the same shape `listInbox` uses, task A8d). An archived card
+  // hides its items (`openInboxCore`'s condition on `cards.archived_at`): here it is the lookup's, so an item of an archived card
+  // finds no card and is not listed.
+  const card = db
+    .select({ number: cards.number, title: cards.title, stageKey: projectStages.key, stageName: projectStages.name })
+    .from(cards)
+    .innerJoin(projectStages, eq(projectStages.id, cards.stageId))
+    .where(and(eq(cards.projectId, notifications.projectId), eq(cards.id, notifications.cardId), isNull(cards.archivedAt)))
+    .limit(1)
+    .as('card')
+  const entry = db
+    .select({
+      number: cardEntries.number,
+      kind: cardEntries.kind,
+      createdAt: cardEntries.createdAt,
+      blocking: cardEntries.blocking,
+      authorUserId: cardEntries.authorUserId,
+      addressedUserId: cardEntries.addressedUserId,
+      addressedRoleId: cardEntries.addressedRoleId,
+      addressedRoleKey: addressed.key,
+      addressedRoleName: addressed.name,
+      addressedUserName: sql<string | null>`${addressedUser.displayName}`.as('addressed_user_name'),
+      addressedUserHandle: sql<string | null>`${addressedUser.handle}`.as('addressed_user_handle'),
+      addressedUserKind: sql<'human' | 'agent' | null>`${addressedUser.kind}`.as('addressed_user_kind'),
+      authorId: author.id,
+      authorHandle: author.handle,
+      authorName: author.displayName,
+      authorKind: sql<'human' | 'agent'>`${author.kind}`.as('author_kind'),
+      closerId: sql<string | null>`${closer.id}`.as('closer_id'),
+      closerHandle: sql<string | null>`${closer.handle}`.as('closer_handle'),
+      closerName: sql<string | null>`${closer.displayName}`.as('closer_name'),
+      closerKind: sql<'human' | 'agent' | null>`${closer.kind}`.as('closer_kind'),
+    })
+    .from(cardEntries)
+    .innerJoin(author, eq(author.id, cardEntries.authorUserId))
+    .leftJoin(closer, eq(closer.id, cardEntries.closedByUserId))
+    .leftJoin(addressed, and(eq(addressed.projectId, cardEntries.projectId), eq(addressed.id, cardEntries.addressedRoleId)))
+    .leftJoin(addressedUser, eq(addressedUser.id, cardEntries.addressedUserId))
+    .where(and(eq(cardEntries.cardId, notifications.cardId), eq(cardEntries.id, notifications.entryId)))
+    .limit(1)
+    .as('entry')
+  // The row comparison is the rule; `created_at <= cursor time` is redundant beside it and lets an index range on created_at be used.
+  const older = before
+    ? and(
+        sql`${notifications.createdAt} <= ${before.at}::timestamptz`,
+        sql`(${notifications.createdAt}, ${notifications.id}) < (${before.at}::timestamptz, ${before.id}::uuid)`,
+      )
+    : undefined
+  return db
+    .select({
+      notificationId: notifications.id,
+      cause: notifications.cause,
+      at: notifications.createdAt,
+      atText: sql<string>`to_char(${notifications.createdAt} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
+      projectId: projects.id,
+      projectSlug: projects.slug,
+      projectName: projects.name,
+      actorIsOwner: users.isOwner,
+      actorKind: users.kind,
+      cardNumber: card.number,
+      cardTitle: card.title,
+      stageKey: card.stageKey,
+      stageName: card.stageName,
+      entryNumber: entry.number,
+      entryKind: entry.kind,
+      entryAt: entry.createdAt,
+      blocking: entry.blocking,
+      authorUserId: entry.authorUserId,
+      addressedUserId: entry.addressedUserId,
+      addressedRoleId: entry.addressedRoleId,
+      addressedRoleKey: entry.addressedRoleKey,
+      addressedRoleName: entry.addressedRoleName,
+      addressedUserName: entry.addressedUserName,
+      addressedUserHandle: entry.addressedUserHandle,
+      addressedUserKind: entry.addressedUserKind,
+      authorId: entry.authorId,
+      authorHandle: entry.authorHandle,
+      authorName: entry.authorName,
+      authorKind: entry.authorKind,
+      closerId: entry.closerId,
+      closerHandle: entry.closerHandle,
+      closerName: entry.closerName,
+      closerKind: entry.closerKind,
+      viaKey: via.key,
+      viaName: via.name,
+    })
+    .from(notifications)
+    .innerJoin(projects, eq(projects.id, notifications.projectId))
+    .innerJoin(users, rule.join)
+    .innerJoinLateral(card, sql`true`)
+    .innerJoinLateral(entry, sql`true`)
+    .leftJoin(via, and(eq(via.projectId, notifications.projectId), eq(via.id, notifications.viaRoleId)))
+    .where(and(openInboxCoreRows(actor.id), rule.where, older))
+    .orderBy(desc(notifications.createdAt), desc(notifications.id))
+    .limit(limit + 1)
+}
+
+async function shapePage(db: Db, actor: Actor, rows: Awaited<ReturnType<typeof inboxPageQuery>>, limit: number) {
+  const shown = rows.slice(0, limit)
+  const held = await heldRoleIdsIn(db, actor.id, [...new Set(shown.map((r) => r.projectId))])
+  const total = await countInboxAll(db, actor)
+
+  const items: OwnerInboxItem[] = shown.map((r) => ({
+    cause: r.cause,
+    card: { number: r.cardNumber, title: r.cardTitle, stage: { key: r.stageKey, name: r.stageName } },
+    entry: {
+      number: r.entryNumber,
+      kind: r.entryKind,
+      at: r.entryAt,
+      author: { id: r.authorId, displayName: r.authorName, handle: r.authorHandle, kind: r.authorKind },
+      blocking: r.blocking,
+    },
+    via: r.viaKey !== null && r.viaName !== null ? { key: r.viaKey, name: r.viaName } : null,
+    at: r.at,
+    cursor: { at: r.atText, card: r.cardNumber, entry: r.entryNumber },
+    withdrawnBy:
+      r.cause === 'withdrawn' && r.closerId !== null && r.closerHandle !== null && r.closerName !== null && r.closerKind !== null
+        ? { id: r.closerId, displayName: r.closerName, handle: r.closerHandle, kind: r.closerKind }
+        : null,
+    youCan:
+      r.cause === 'question'
+        ? {
+            answer: canAnswerQuestion(
+              { id: actor.id, isOwner: r.actorIsOwner, kind: r.actorKind },
+              { addressedUserId: r.addressedUserId, addressedRoleId: r.addressedRoleId },
+              r.addressedRoleId !== null && held.has(r.addressedRoleId),
+              r.addressedRoleKey,
+            ),
+            withdraw: canWithdrawQuestion({ id: actor.id, isOwner: r.actorIsOwner }, { authorUserId: r.authorUserId }),
+          }
+        : null,
+    project: { slug: r.projectSlug, name: r.projectName },
+    addressee:
+      r.cause !== 'question'
+        ? null
+        : r.addressedUserId !== null && r.addressedUserName !== null && r.addressedUserHandle !== null && r.addressedUserKind !== null
+          ? { kind: 'user', user: { id: r.addressedUserId, displayName: r.addressedUserName, handle: r.addressedUserHandle, kind: r.addressedUserKind } }
+          : r.addressedRoleKey !== null && r.addressedRoleName !== null
+            ? { kind: 'role', role: { key: r.addressedRoleKey, name: r.addressedRoleName } }
+            : null,
+    pageCursor: { at: r.atText, id: r.notificationId },
+  }))
+  return { items, hasMore: rows.length > limit, openCount: total.count, openCountCapped: total.capped }
+}
+
+/**
+ * The rows `countInboxAll` counts: the actor's visible open items, **at most `cap + 1` of them** (the bound that keeps a read from
+ * costing more than that, however many items there are). Exported so a test can ask the database how many rows it really reads.
+ */
+export function inboxCountQuery(db: Db, actor: Actor, cap: number) {
+  const rule = visibleTo(db, actor.id)
+  return db
+    .select({ one: sql<number>`1`.as('one') })
+    .from(notifications)
+    .innerJoin(cards, and(eq(cards.projectId, notifications.projectId), eq(cards.id, notifications.cardId)))
+    .innerJoin(projects, eq(projects.id, notifications.projectId))
+    .innerJoin(users, rule.join)
+    .where(and(openInboxCore(actor.id), rule.where))
+    .limit(cap + 1)
+}
+
+/**
+ * The actor's open items in every project they can see, counted up to `cap` (1,000) with `capped` (the header's number). The same
+ * rule as `listInboxAll`; one bounded statement: it reads at most `cap + 1` visible open rows, however many the actor has.
+ */
+export async function countInboxAll(db: Db, actor: Actor, cap: number = OPEN_COUNT_CAP): Promise<{ count: number; capped: boolean }> {
+  if (!parseUuid(actor.id)) return { count: 0, capped: false }
+  const bounded = inboxCountQuery(db, actor, cap).as('bounded')
+  const [row] = await db.select({ n: sql<number>`count(*)::int` }).from(bounded)
+  const n = row?.n ?? 0
+  return { count: Math.min(n, cap), capped: n > cap }
+}
+
+/**
+ * The actor's own item about entry `entry` of card `card` in project `slug`, whatever its state, or null: used only to check what
+ * an address claims after a dismiss (`?dismissed=`). Read with the actor's access (`visibleTo`); an item hidden from the inbox
+ * (archived card, lost or archived role) is null, as `dismissNotification` treats it. `closedHow` is null while it is open. One
+ * statement, no lock.
+ */
+export async function inboxItemState(
+  db: Db,
+  actor: Actor,
+  slug: string,
+  card: unknown,
+  entry: unknown,
+): Promise<{ project: { slug: string; name: string }; card: number; entry: number; closedHow: NotificationClosedHow | null } | null> {
+  const parsedSlug = parseSlug(slug)
+  const cardNumber = parseNumber(card)
+  const entryNumber = parseNumber(entry)
+  if (parsedSlug === null || cardNumber === null || entryNumber === null || !parseUuid(actor.id)) return null
+  const rule = visibleTo(db, actor.id)
+  const [row] = await db
+    .select({ slug: projects.slug, name: projects.name, closedHow: notifications.closedHow })
+    .from(notifications)
+    .innerJoin(cards, and(eq(cards.projectId, notifications.projectId), eq(cards.id, notifications.cardId)))
+    .innerJoin(cardEntries, and(eq(cardEntries.cardId, notifications.cardId), eq(cardEntries.id, notifications.entryId)))
+    .innerJoin(projects, eq(projects.id, notifications.projectId))
+    .innerJoin(users, rule.join)
+    .where(
+      and(
+        eq(notifications.userId, actor.id),
+        eq(projects.slug, parsedSlug),
+        eq(cards.number, cardNumber),
+        eq(cardEntries.number, entryNumber),
+        rule.where,
+        isNull(cards.archivedAt),
+        viaRoleVisible(),
+      ),
+    )
+    .limit(1)
+  return row ? { project: { slug: row.slug, name: row.name }, card: cardNumber, entry: entryNumber, closedHow: row.closedHow } : null
 }

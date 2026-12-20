@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test'
 import { seedCards } from './support/cards.ts'
 import { seedHistory } from './support/card-actions.ts'
 import { seedDecision, withdrawOpenDecisions } from './support/decisions.ts'
+import { closeItems, seedHolds, seedItem } from './support/inbox.ts'
 import { removeHandoffText } from './support/stage-change.ts'
 import { E2E_ORIGIN } from './support/local-stack.ts'
 import { createPerson } from './support/non-owner.ts'
@@ -1289,4 +1290,134 @@ test("the header's Decisions link shows the one 2px focus ring", async ({ page }
   } finally {
     await withdrawOpenDecisions([slug])
   }
+})
+
+// ---------------------------------------------------------------- the owner's inbox (task A9)
+
+test("the header's Inbox link shows the one 2px focus ring, and is the current page on /inbox", async ({ page }) => {
+  await signedIn(page)
+  const slug = await newProject(page)
+  await seedCards(slug, [{ title: 'Inbox look', stage: 'refining' }])
+  const made = await seedItem(slug, 1, { cause: 'tag' })
+  try {
+    await page.goto('/projects')
+    const link = page.getByRole('banner').getByRole('link', { name: /^Inbox/ })
+    await expect(link.locator('.ao-badge')).toBeVisible()
+    await tabTo(page, link)
+    expect(await outline(link)).toEqual({ width: '2px', style: 'solid', offset: '2px' })
+    await page.goto('/inbox')
+    await expect(link).toHaveAttribute('aria-current', 'page')
+    expect(await link.evaluate((e) => getComputedStyle(e).fontWeight)).toBe('650')
+  } finally {
+    await closeItems([made.id])
+  }
+})
+
+for (const forced of [false, true]) {
+  test(`an inbox item keeps its edge, its Blocking badge a border and a word, and Dismiss is quiet closed and a bordered panel open (${forced ? 'forced colours' : 'normal colours'})`, async ({ page }) => {
+    if (forced) await page.emulateMedia({ forcedColors: 'active' })
+    await signedIn(page)
+    const slug = await newProject(page)
+    await seedCards(slug, [{ title: 'Inbox one', stage: 'refining' }, { title: 'Inbox two', stage: 'refining' }])
+    const question = await seedItem(slug, 1, { cause: 'question', blocking: true, authorName: 'Grok Bot' })
+    const tag = await seedItem(slug, 2, { cause: 'tag', authorName: 'Grok Bot' })
+    try {
+      await page.goto('/inbox')
+      const item = page.locator(`li[data-item="${slug}/1/${question.entry}"]`)
+      await expect(item).toBeVisible()
+      const edge = await item.evaluate((e) => {
+        const style = getComputedStyle(e)
+        const probe = document.createElement('span')
+        probe.style.color = 'ButtonText'
+        document.body.append(probe)
+        const buttonText = getComputedStyle(probe).color
+        probe.remove()
+        return { width: parseFloat(style.borderTopWidth), style: style.borderTopStyle, color: style.borderTopColor, buttonText }
+      })
+      expect(edge.style).toBe('solid')
+      expect(edge.width).toBeGreaterThanOrEqual(1)
+      expect(edge.color).not.toBe('rgba(0, 0, 0, 0)')
+      if (forced) expect(edge.color).toBe(edge.buttonText)
+
+      const badge = item.locator('.ao-badge')
+      await expect(badge).toHaveText('Blocking')
+      const badgeEdge = await badge.evaluate((e) => {
+        const style = getComputedStyle(e)
+        return { width: parseFloat(style.borderTopWidth), style: style.borderTopStyle }
+      })
+      expect(badgeEdge.style).toBe('solid')
+      expect(badgeEdge.width).toBeGreaterThanOrEqual(forced ? 2 : 1)
+      expect(await badge.evaluate((e) => getComputedStyle(e, '::before').content)).not.toBe('none')
+
+      // An agent is a rounded square, a shape that survives forced colours.
+      const glyph = await item.locator('.ao-actor[data-kind="agent"]').evaluate((e) => {
+        const style = getComputedStyle(e)
+        return { radius: style.borderTopLeftRadius, width: style.width, height: style.height }
+      })
+      expect(glyph.radius).toBe('3px')
+      expect(glyph.width).toBe(glyph.height)
+
+      // Dismiss: closed it is quiet text with a chevron (its edge drawn only in forced colours); open it is a bordered panel.
+      const panel = item.locator('details.ao-quiet-panel')
+      const closed = await panel.evaluate((e) => {
+        const style = getComputedStyle(e)
+        return { width: parseFloat(style.borderTopWidth), color: style.borderTopColor }
+      })
+      if (forced) expect(closed.width).toBeGreaterThanOrEqual(1)
+      else expect(closed.color).toBe('rgba(0, 0, 0, 0)')
+      await panel.locator('summary').click()
+      await expect(panel).toHaveJSProperty('open', true)
+      const open = await panel.evaluate((e) => {
+        const style = getComputedStyle(e)
+        return { width: parseFloat(style.borderTopWidth), style: style.borderTopStyle, color: style.borderTopColor }
+      })
+      expect(open.style).toBe('solid')
+      expect(open.width).toBeGreaterThanOrEqual(1)
+      expect(open.color).not.toBe('rgba(0, 0, 0, 0)')
+      // The confirming button is the ordinary one: nothing is lost by a dismissal, so it is not the destructive look.
+      expect(await panel.getByRole('button').evaluate((e) => e.getAttribute('data-variant'))).toBeNull()
+
+      // The tag's Dismiss is one plain button, with the focus ring of every button.
+      const one = page.locator(`li[data-item="${slug}/2/${tag.entry}"]`).getByRole('button')
+      await tabTo(page, one)
+      expect((await outline(one)).width).toBe('2px')
+    } finally {
+      await closeItems([question.id, tag.id])
+    }
+  })
+}
+
+test("in forced colours the holds list keeps the warning callout's edge, and the page does not scroll sideways at 768px", async ({ page }) => {
+  await page.emulateMedia({ forcedColors: 'active' })
+  await signedIn(page)
+  const slug = await newProject(page)
+  await seedCards(slug, [{ title: 'Held card', stage: 'refining' }])
+  await seedHolds(slug, 1, 25)
+  await page.setViewportSize({ width: 768, height: 900 })
+  await page.goto(`/projects/${slug}/cards/1`)
+  const callout = page.getByRole('region', { name: 'Waiting on', exact: true }).locator('.ao-callout-warn')
+  await expect(callout.locator('li[data-hold]')).toHaveCount(20)
+  const edge = await callout.evaluate((e) => {
+    const style = getComputedStyle(e)
+    return { width: parseFloat(style.borderTopWidth), style: style.borderTopStyle }
+  })
+  expect(edge).toEqual({ width: 2, style: 'solid' })
+  // The marks in a hold's line are inline boxes 0.875rem square (a person round, an agent a rounded square), on the line, with no text
+  // of their own, so no line can break between a mark and the name after it. A person is made in the page: no test person asks a hold.
+  const marks = await page.evaluate(() => {
+    const li = document.querySelector('.ao-holds li')!
+    const make = (kind: string) => {
+      const span = document.createElement('span')
+      span.className = 'ao-actor'
+      span.dataset.kind = kind
+      li.append(span)
+      const rect = span.getBoundingClientRect()
+      const style = getComputedStyle(span)
+      return { radius: style.borderTopLeftRadius, display: style.display, width: Math.round(rect.width), height: Math.round(rect.height) }
+    }
+    return { human: make('human'), agent: make('agent') }
+  })
+  expect(marks.human).toMatchObject({ radius: '50%', display: 'inline', width: 14, height: 14 })
+  expect(marks.agent).toMatchObject({ radius: '3px', display: 'inline', width: 14, height: 14 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
 })

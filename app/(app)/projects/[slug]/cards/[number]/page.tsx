@@ -5,7 +5,7 @@ import { requireUser } from '@/lib/auth/dal'
 import { doneNote as cardDoneNote, removedNote, returnedNote, savedNote } from '@/lib/cards/card-page'
 import { loadCard } from '@/lib/cards/loaders'
 import { loadProject } from '@/lib/projects/loaders'
-import { loadAddressees, loadCardStamp, loadThreadEntry, loadThreadPage } from '@/lib/threads/loaders'
+import { loadAddressees, loadCardStamp, loadOpenHolds, loadThreadEntry, loadThreadPage } from '@/lib/threads/loaders'
 import { parseBefore, threadNote } from '@/lib/threads/thread-page'
 import { parseNumber } from '@/lib/cards/input'
 
@@ -49,12 +49,15 @@ export default async function CardPage({ params, searchParams }: Props) {
   const entryNumber = typeof entry === 'string' ? parseNumber(entry) : null
   const threadDoneNote = typeof done === 'string' && entryNumber !== null ? threadNote(await loadThreadEntry(slug, number, entryNumber), done) : null
   const addressees = thread.canWrite ? await loadAddressees(slug) : null
+  // The Waiting on sheet lists at most 20 holds with who can lift each; the card's own list of open numbers is not rendered whole.
+  const holds = await loadOpenHolds(slug, number)
 
   // The address only names a version or a criterion number; every sentence about it states a fact read here from the card.
   return (
     <CardView
       slug={slug}
       card={card}
+      holds={holds.ok ? holds.value : null}
       canManage={result.canManage}
       canApprove={result.canApprove}
       savedNote={savedNote(card, saved)}
@@ -71,6 +74,7 @@ export default async function CardPage({ params, searchParams }: Props) {
         canPick: thread.canPick,
         hasApproverRole: thread.hasApproverRole,
         viewerId: user.id,
+        viewerIsOwner: user.isOwner,
         addressees: addressees?.ok ? addressees.value : null,
         note: threadDoneNote,
       }}

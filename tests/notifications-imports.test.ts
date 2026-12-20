@@ -51,6 +51,32 @@ describe('lib/notifications/', () => {
     }
   })
 
+  it('no file outside lib/notifications/ builds an inbox predicate: the open-and-visible rule has one text (openInboxCore)', () => {
+    const builders = [...sources('lib'), ...sources('app'), ...sources('components')].filter((f) => {
+      if (f.startsWith('lib/notifications/')) return false
+      const text = readFileSync(path.join(root, f), 'utf8')
+      return /viaRoleVisible|isNull\(\s*notifications\.closedAt\s*\)/.test(text)
+    })
+    expect(builders).toEqual([])
+  })
+
+  it('the reads of the owner\'s inbox page take no lock: the one lock of data.ts is the dismissal\'s, taken by `openProject`', () => {
+    const text = readFileSync(path.join(root, 'lib/notifications/data.ts'), 'utf8')
+    expect(text).not.toMatch(/\.for\(\s*['"]/)
+    expect(text).not.toMatch(/\bfor (no key )?update\b/i)
+    // The page and the count are the only places that read every project the actor can see, and both go through `visibleTo`.
+    for (const name of ['listInboxAll', 'countInboxAll', 'inboxItemState']) {
+      const body = text.slice(text.indexOf(`export async function ${name}`))
+      expect(body.slice(0, 2500), name).toContain('visibleTo(db, actor.id)')
+    }
+  })
+
+  it('no API route imports the loaders, commands or actions of the owner\'s inbox page (they are for the browser: a cookie session)', () => {
+    for (const file of sources('app/api')) {
+      for (const spec of importsOf(file)) expect(spec, file).not.toMatch(/lib\/notifications\/(loaders|commands|actions)/)
+    }
+  })
+
   it('only lib/notifications/ writes the notifications table', () => {
     const writers = sources('lib').filter((f) => !f.startsWith('lib/notifications/') && !f.startsWith('lib/db/') && /\b(insert|update|delete)\(\s*notifications\b/.test(readFileSync(path.join(root, f), 'utf8')))
     expect(writers).toEqual([])

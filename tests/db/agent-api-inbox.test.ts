@@ -952,7 +952,8 @@ describe('GET /cards/{n}: openBlocking is capped at 20 and counted', () => {
       // Bounded: the count is a count over a subquery that stops at 1,001 rows, never an exact count over the table.
       const counts = statements.filter((s) => /count\(\*\)/i.test(s) && /"card_entries"/.test(s) && /"bounded"/.test(s))
       expect(counts).toHaveLength(1)
-      expect(counts[0]).toMatch(/from \(select 1 as "one" from "card_entries".* limit \$\d+\) "bounded"/is)
+      // (It also reads the kinds of the holds, `bool_or`, from the same bounded rows: the page's sentence names what all of them need.)
+      expect(counts[0]).toMatch(/from \(select "kind" from "card_entries".* limit \$\d+\) "bounded"/is)
     })
   })
 

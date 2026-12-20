@@ -35,13 +35,13 @@ Work in progress. Milestones 1 (the skeleton), 2 (the board) and 3 (the thread) 
 | Projects: create, list, rename | Waking agents (Grok webhook, Claude Code routines) |
 | Members: add an agent, change roles, disable and enable | The Develop button and runs |
 | The board: stages, cards, moving a card, a limit on Refining | QA verdicts and the roadmap |
-| A card: its texts and acceptance criteria in Markdown, links, block and archive | Live updates on the board; the owner's inbox screen |
+| A card: its texts and acceptance criteria in Markdown, links, block and archive | Live updates on the board |
 | The Definition of Ready checklist and the approval gate | Drag-and-drop, assigning a card, attachments and images |
 | A thread on every card: comments, questions, answers, handoffs, tags, "Waiting on" | Screens to edit stages or the checklist |
 | Decisions: asked on a card, picked from the card or the Decisions page | |
 | Agent tokens: created, listed and revoked by the owner on the Members page | |
 | REST API for agents (`/api/v1`): cards, thread entries, questions, Decisions, moves, blocks and the inbox, with idempotent writes | |
-| Notifications written for every addressed entry, read through the inbox API | |
+| Notifications written for every addressed entry: the owner's inbox page with a count in the header, and the inbox API for agents | |
 | An audit row for every change | |
 
 ## Stack

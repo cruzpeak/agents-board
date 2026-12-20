@@ -11,8 +11,11 @@ import {
   RETURN_WARNING,
 } from '@/lib/cards/card-page'
 import type { CardDetail } from '@/lib/cards/data'
-import type { Addressees, ThreadPage } from '@/lib/threads/data'
-import { blockingLine, entryHref, waitingLine } from '@/lib/threads/thread-page'
+import type { Addressees, Hold, ThreadPage } from '@/lib/threads/data'
+import { holdLine, type HoldWho } from '@/lib/threads/holds'
+import { HOLDS_SHOWN } from '@/lib/threads/limits'
+import { blockingFacts, blockingSummary, entryHref, holdsMoreLine, waitingLine, type BlockingFacts } from '@/lib/threads/thread-page'
+import { MemberMark } from '@/components/member-mark'
 import { boardUrl, cardUrl, editCardUrl } from '@/lib/cards/form-state'
 import { Markdown } from '@/components/markdown'
 import { ActionsPanel } from './actions-panel'
@@ -22,9 +25,14 @@ import { AddCriterionForm, EditCriterionForm, RemoveCriterionForm } from './crit
 import { StatusNote } from './status-note'
 import { ThreadSection } from './thread-section'
 
+/** The card's open blocking entries as `openHolds` reads them: at most `HOLDS_SHOWN` rows, with the total (counted up to 1,000). */
+type Holds = { items: Hold[]; count: number; countCapped: boolean; /** The kinds of ALL the open holds, read with the count. */ kinds?: { questions: boolean; decisions: boolean } }
+
 type Props = {
   slug: string
   card: CardDetail
+  /** The holds of the Waiting on sheet, with who can lift each (`loadOpenHolds`); null when they could not be read. */
+  holds?: Holds | null
   /** The one decision about controls, made by the data layer (the write rule). When false, no edit control is rendered at all. */
   canManage: boolean
   /** The approver right, decided by the data layer: Approve and Send back are offered only with it. */
@@ -51,6 +59,8 @@ type Props = {
     canPick?: boolean
     hasApproverRole?: boolean
     viewerId?: string | null
+    /** The viewer is the owner (the holds list names him for everyone else: he can always answer and withdraw, decision 34). */
+    viewerIsOwner?: boolean
     /** Who a question can be addressed to (read only for a writer). */
     addressees?: Addressees | null
     /** The sentence after an Answer, Withdraw or Remove text, checked against the entry (`threadNote`). */
@@ -72,10 +82,72 @@ function Text({ title, value }: { title: string; value: string }) {
   )
 }
 
-/** Who and why the card waits (specs/features/threads.md, "Waiting on on the page"), and the open blocking items that stop a forward move. */
-function WaitingOnSheet({ slug, card, shown }: { slug: string; card: CardDetail; shown: { first: number; last: number } | null }) {
+/** One person in a hold's line: "you", a glyph with a name (a screen reader hears Person or Agent), a role, or the Approver rule in words. */
+function HoldWhoView({ who }: { who: HoldWho }) {
+  switch (who.kind) {
+    case 'you':
+      return <>you</>
+    case 'member':
+      return (
+        // A plain inline span, not a flex box: a flex box is one atomic piece that cannot break inside and takes its baseline from the mark,
+        // so the name would drop to a line of its own. The mark stays with the name's first word and the name wraps like text (`.ao-holdwho`).
+        <span className="ao-holdwho">
+          <MemberMark kind={who.agent ? 'agent' : 'human'} />
+          <span>
+            <span className="sr-only">{who.agent ? 'Agent ' : 'Person '}</span>
+            <strong dir="auto" className="font-semibold">{who.name}</strong>
+            {who.disabled ? ' (disabled)' : null}
+          </span>
+        </span>
+      )
+    case 'role':
+      return (
+        <>
+          <span className="sr-only">Role </span>
+          <strong dir="auto" className="font-semibold">{who.name}</strong>
+          {who.archived ? ' (archived role)' : null}
+        </>
+      )
+    case 'none':
+      return <>no one</>
+    case 'owner':
+      return <>the owner</>
+    case 'holders':
+      return (
+        <>
+          <strong dir="auto" className="font-semibold">{who.name}</strong> (role)
+        </>
+      )
+    case 'approver':
+      return <>a person with the Approver role{who.you ? ' (you)' : ''}</>
+  }
+}
+
+function HoldWhoList({ who }: { who: HoldWho[] }) {
+  return (
+    <>
+      {who.map((w, i) => (
+        <span key={i}>
+          {i > 0 ? ' or ' : null}
+          <HoldWhoView who={w} />
+        </span>
+      ))}
+    </>
+  )
+}
+
+/**
+ * Who and why the card waits (specs/features/threads.md, "Waiting on on the page"), and the open blocking items that stop a forward
+ * move: a sentence with how many, then at most `HOLDS_SHOWN` of them, lowest numbers first, each with who asked it, who can answer or
+ * pick it and who can withdraw it, then "and N more". The sentence's count and the rows are `openHolds`' (bounded); the card's own
+ * list of open numbers is read only for what kinds block and as a fallback when the holds could not be read.
+ */
+function WaitingOnSheet({ slug, card, shown, holds, facts, viewerId, viewerIsOwner }: { slug: string; card: CardDetail; shown: { first: number; last: number } | null; holds: Holds | null; facts: BlockingFacts; viewerId: string | null; viewerIsOwner: boolean }) {
   const waiting = card.waitingOn
-  const blocking = blockingLine(card.openBlocking)
+  const open = { count: facts.count, capped: facts.capped }
+  const summary = blockingSummary(open, facts.kinds)
+  const rows = holds ? holds.items.slice(0, HOLDS_SHOWN).map((h) => holdLine(h, viewerId, viewerIsOwner)) : []
+  const moreLine = holds ? holdsMoreLine(rows.length, open) : null
   if (!waiting) return null
   const line = waitingLine(waiting, card.stage.name)
   const link = (n: number) => (
@@ -104,19 +176,42 @@ function WaitingOnSheet({ slug, card, shown }: { slug: string; card: CardDetail;
         {line.entry !== null ? link(line.entry) : null}
         {line.after}
       </p>
-      {blocking ? (
-        <p className="ao-callout ao-callout-warn">
-          <span className="wrap-anywhere">
-            {blocking.lead}
-            {blocking.numbers.map((n, i) => (
-              <span key={n}>
-                {i > 0 ? ', ' : null}
-                {link(n)}
-              </span>
-            ))}
-            {blocking.tail}
-          </span>
-        </p>
+      {summary ? (
+        <div className="ao-callout ao-callout-warn">
+          <div className="flex min-w-0 flex-col gap-1 wrap-anywhere">
+            <p>{summary}</p>
+            {rows.length > 0 ? (
+              <ul className="ao-holds">
+                {rows.map((r) => (
+                  <li key={r.number} data-hold={r.number}>
+                    {/* The lead on one line, then who can lift it and who can withdraw it each on a line of its own: text, no table. The spaces between the lines keep the text one sentence for a screen reader. */}
+                    <span className="block">
+                      <a href={entryHref(slug, card.number, r.number, shown)} className="ao-link font-semibold">
+                        m{r.number}
+                      </a>{' '}
+                      {r.kind === 'question' ? 'question from ' : 'Decision from '}
+                      <HoldWhoView who={r.from} />
+                      {r.to ? (
+                        <>
+                          {' to '}
+                          <HoldWhoView who={r.to} />
+                        </>
+                      ) : null}
+                      .
+                    </span>{' '}
+                    <span className="block">
+                      {r.verb}: <HoldWhoList who={r.lifts} />.
+                    </span>{' '}
+                    <span className="block">
+                      Withdraw: <HoldWhoList who={r.withdraw} />.
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            {moreLine ? <p className="ao-holds-more">{moreLine}</p> : null}
+          </div>
+        </div>
       ) : null}
     </section>
   )
@@ -154,7 +249,7 @@ function Checklist({ card }: { card: CardDetail }) {
   )
 }
 
-export function CardView({ slug, card, canManage, canApprove = false, savedNote = null, removedNote = null, doneNote = null, resetKey = '', returnedNote = null, live, thread }: Props) {
+export function CardView({ slug, card, holds = null, canManage, canApprove = false, savedNote = null, removedNote = null, doneNote = null, resetKey = '', returnedNote = null, live, thread }: Props) {
   const archived = card.archivedAt !== null
   const canEdit = canManage && !archived
   const mode = editMode(card.stage.key)
@@ -168,6 +263,8 @@ export function CardView({ slug, card, canManage, canApprove = false, savedNote 
   const entries = thread.page.entries
   const shown = entries.length > 0 ? { first: entries[0]!.number, last: entries.at(-1)!.number } : null
   const common = { version: card.version, confirm: mode === 'confirm', stageKey: card.stage.key, cardHref }
+  // One source for the hint, the kinds and the count: the holds read for this page (the card's full list of open numbers is not rendered).
+  const facts = blockingFacts(holds, card.openBlocking)
 
   return (
     <PageNotes resetKey={resetKey}>
@@ -240,8 +337,8 @@ export function CardView({ slug, card, canManage, canApprove = false, savedNote 
 
       <div className="ao-cardgrid">
         <aside className="ao-cardaside" aria-label="Status and checklist" tabIndex={canManage ? undefined : 0}>
-          <ActionsPanel key={resetKey} slug={slug} card={card} canManage={canManage} canApprove={canApprove} shown={shown} />
-          <WaitingOnSheet slug={slug} card={card} shown={shown} />
+          <ActionsPanel key={resetKey} slug={slug} card={card} canManage={canManage} canApprove={canApprove} blocking={facts} shown={shown} />
+          <WaitingOnSheet slug={slug} card={card} shown={shown} holds={holds} facts={facts} viewerId={thread.viewerId ?? null} viewerIsOwner={thread.viewerIsOwner ?? false} />
           {approved ? (
             <section className="ao-surface flex flex-col gap-1 p-4" aria-labelledby="approval-heading">
               <h3 id="approval-heading" className="text-base font-semibold">

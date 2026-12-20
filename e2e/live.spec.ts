@@ -430,7 +430,8 @@ test('a blocking question shows Waiting on and the hint on the card, and the Blo
   await page.goto(`/projects/${slug}/cards/1`) // the redirect left it in place; the page is as the server draws it now
   await expect(waiting).toContainText('Approver to answer m1.')
   await expect(waiting.getByRole('link', { name: 'm1' }).first()).toHaveAttribute('href', '#m1')
-  await expect(waiting.locator('.ao-callout-warn')).toHaveText('Blocking: m1. Moving forward, Send for approval and Approve are refused until it is answered or withdrawn.')
+  // The count sentence and the hold's row (who asked it, who can answer, who can withdraw), task A9.
+  await expect(waiting.locator('.ao-callout-warn')).toHaveText('Blocking: 1 open item stops Moving forward, Send for approval and Approve until it is answered or withdrawn.m1 question from you to Role Approver. Answer: you. Withdraw: you.')
   await expect(actionsOf(page).locator('.ao-actions-hint')).toHaveText('Blocked by m1: see Waiting on.')
   // Nothing is disabled for it.
   await expect(actionsOf(page).getByRole('button', { name: 'Send for approval' })).toBeEnabled()

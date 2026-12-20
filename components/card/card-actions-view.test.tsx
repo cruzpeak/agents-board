@@ -243,10 +243,11 @@ describe('Waiting on and the blocking hint', () => {
       { number: 7, kind: 'question' as const },
     ]
     const html = render(card({ waitingOn: waitingQuestion, openBlocking: open }), true)
-    expect(html).toMatch(/ao-callout-warn[^>]*>[\s\S]*Blocking: [\s\S]*m5[\s\S]*m7/)
+    // Without the holds (they could not be read) the sheet still says how many; the rows come from `openHolds` (see waiting-on.test.tsx).
+    expect(html).toMatch(/ao-callout-warn[^>]*>[\s\S]*Blocking: 2 open items stop Moving forward, Send for approval and Approve until they are answered or withdrawn\./)
     expect(html).toMatch(/<p class="ao-actions-hint">Blocked by <span><a [^>]*>m5<\/a><\/span><span>, <a [^>]*>m7<\/a><\/span>: see Waiting on\.<\/p>/)
     // The full sentence is in the sheet only, not repeated in the panel.
-    expect(html.match(/refused until/g)).toHaveLength(1)
+    expect(html.match(/Moving forward, Send for approval and Approve until/g)).toHaveLength(1)
     expect(html).not.toMatch(/<button[^>]*disabled[^>]*>Send for approval/)
     expect(buttons(html)).toContain('Send for approval')
     expect(render(card({ waitingOn: waitingQuestion }), true)).not.toContain('Blocked by')
@@ -257,7 +258,7 @@ describe('Waiting on and the blocking hint', () => {
     const html = render(card({ waitingOn: decision, openBlocking: [{ number: 9, kind: 'decision' as const }] }), true)
     expect(html).toContain('<span class="sr-only">Role </span><strong dir="auto" class="font-semibold">Approver</strong> to pick an option in ')
     expect(html).toMatch(/to pick an option in <a href="[^"]*#m9" class="ao-link">m9<\/a>\./)
-    expect(html).toMatch(/Blocking: [\s\S]*m9[\s\S]*until it is resolved/)
+    expect(html).toMatch(/Blocking: 1 open item stops Moving forward, Send for approval and Approve until it is picked or withdrawn\./)
     // The short hint only points at the sheet; the Decision wording is in the sheet's sentence and callout above.
     expect(html).toMatch(/<p class="ao-actions-hint">Blocked by <span><a [^>]*>m9<\/a><\/span>: see Waiting on\.<\/p>/)
     const archived = { ...decision, target: { ...decision.target, inactive: true } }

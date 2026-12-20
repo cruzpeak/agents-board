@@ -2,7 +2,7 @@
 type: milestone
 status: active
 owner: product
-updated: 2026-12-11
+updated: 2026-12-19
 ---
 
 # Milestone 4, the agent interface: plan and status
@@ -18,8 +18,15 @@ This is the plan for the owner to approve. It starts when milestone 3 is closed 
 | A1 | Spec and plan | Merged (#46) |
 | A2 | Database certificate check | Merged (#47) |
 | A3 | Agent tokens: data and auth | Merged (#48) |
-| A4 | Agent tokens: screen | In progress |
-| A5 to A12 (pilot cut) | | Not started |
+| A4 | Agent tokens: screen | Merged (#54) |
+| A5 | Rights for agents | Merged (#56) |
+| A6 | REST API: frame and reads | Merged (#58) |
+| A7 | REST API: writes, idempotency, rate limit | Merged in three parts (#60, #62, #63) |
+| A8 | Notifications: data and inbox API | Merged in two parts (#64, #66) |
+| A8d | Paging, a byte budget and a time limit for the API's reads (added after the reviews of A6 to A8) | Merged (#67) |
+| A8e | A notice to the asker when someone else withdraws their question or Decision (decision 49) | Merged (#68) |
+| A9 | The owner's inbox screen | Pull request #69, in review |
+| A9b, A10, A11, A12 | | Not started |
 | B1 to B5 | | Not started |
 
 ## 1. Goal, the pilot cut, and what is out

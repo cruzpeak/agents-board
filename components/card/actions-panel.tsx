@@ -11,7 +11,7 @@ import type { CardDetail } from '@/lib/cards/data'
 import { allowedMoves } from '@/lib/cards/workflow'
 import { MoveControl } from '@/components/board/move-control'
 import { ApproveForm, ArchiveForm, BlockForm, RestoreForm, SendBackForm, SendForApprovalForm, UnblockForm } from './action-forms'
-import { blockingHint, entryHref } from '@/lib/threads/thread-page'
+import { blockingHint, entryHref, type BlockingFacts } from '@/lib/threads/thread-page'
 import { AnswerScope } from './use-answer'
 
 type Props = {
@@ -21,6 +21,8 @@ type Props = {
   canManage: boolean
   /** The approver right (may write, is a person, holds the enabled Approver role). Decides Approve and Send back. */
   canApprove: boolean
+  /** What holds the card, from the same source as the Waiting on sheet (`blockingFacts`): the first numbers and the count, never the full list. */
+  blocking: BlockingFacts
   /** The first and last entry number the thread shows, to link the entries named in the hint. */
   shown?: { first: number; last: number } | null
 }
@@ -31,7 +33,7 @@ type Props = {
  * again with no old refusal. It is not keyed by the card's version: a post without scripts that is refused as stale (or because the
  * card moved) is answered by a page drawn from the newer card, and a different key would drop the refusal's state with the old form.
  */
-export function ActionsPanel({ slug, card, canManage, canApprove, shown = null }: Props) {
+export function ActionsPanel({ slug, card, canManage, canApprove, blocking, shown = null }: Props) {
   if (!canManage) return null
   const n = card.number
   const key = card.stage.key
@@ -55,7 +57,7 @@ export function ActionsPanel({ slug, card, canManage, canApprove, shown = null }
   const moves = allowedMoves(key, card.stages).filter((o) => !(key === 'refining' && o.key === 'awaiting-approval'))
   const blocked = card.blockedReason !== null
   // A hint, not a lock: the buttons stay, and a refusal names what is open (specs/features/cards.md).
-  const hint = blockingHint(card.openBlocking)
+  const hint = blockingHint(blocking)
 
   return (
     <section className="ao-surface p-4" aria-labelledby="actions-heading">
@@ -73,6 +75,7 @@ export function ActionsPanel({ slug, card, canManage, canApprove, shown = null }
                   <a href={entryHref(slug, card.number, n, shown)} className="ao-link">m{n}</a>
                 </span>
               ))}
+              {hint.more}
               {hint.tail}
             </p>
           ) : null}

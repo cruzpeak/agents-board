@@ -166,6 +166,22 @@ describe('answer, withdraw and remove', () => {
     expect(await redirectOf(() => actions.removeEntryTextAction('p', 3, 7, emptyEntryFormState, evil))).toBe('NEXT_REDIRECT /projects/p/cards/3?done=removed&entry=7#thread-status')
     expect(commands.submitRemoveText).toHaveBeenCalledWith('p', 3, 7)
     expect(revalidatePath).toHaveBeenCalledWith('/projects/[slug]/cards/[number]', 'page')
+    // An answer, a withdrawal and a removed text close items of the owner's inbox: the signed-in shell, which counts them, is re-rendered.
+    expect(revalidatePath).toHaveBeenCalledWith('/', 'layout')
+  })
+
+  it('every success that can close an item of the owner\'s inbox re-renders the shell: the answer, the withdrawal, the removed text and the posts', async () => {
+    const evil = form({ question: '9' })
+    for (const [name, run] of [
+      ['answer', async () => { commands.submitAnswer.mockResolvedValue({ ok: true, value: { entry: 8, tagged: { users: [], roles: [] } } }); return redirectOf(() => actions.answerQuestionAction('p', 3, 6, emptyEntryFormState, evil)) }],
+      ['withdraw', async () => { commands.submitWithdraw.mockResolvedValue({ ok: true, value: { question: 6 } }); return redirectOf(() => actions.withdrawQuestionAction('p', 3, 6, emptyEntryFormState, evil)) }],
+      ['remove text', async () => { commands.submitRemoveText.mockResolvedValue({ ok: true, value: { entry: 7, withdrew: true } }); return redirectOf(() => actions.removeEntryTextAction('p', 3, 7, emptyEntryFormState, evil)) }],
+      ['post', async () => { commands.submitComment.mockResolvedValue(posted(15)); await post(form({ kind: 'comment', body: 'hi' })); return 'in place' }],
+    ] as const) {
+      revalidatePath.mockClear()
+      await run()
+      expect(revalidatePath, name).toHaveBeenCalledWith('/', 'layout')
+    }
   })
 
   it('refusals are form messages, and a refused answer keeps its text', async () => {

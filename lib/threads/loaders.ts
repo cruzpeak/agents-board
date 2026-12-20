@@ -5,7 +5,8 @@ import { requireUser } from '@/lib/auth/dal'
 import { getDb } from '@/lib/db/client'
 import { describeDbError, secretsFromUrl } from '@/lib/db/connection'
 import { peekDatabaseUrl } from '@/lib/env'
-import { cardStamp, countDecisionsToPick, listAddressees, listOpenDecisions, loadThread } from './data'
+import { cardStamp, countDecisionsToPick, listAddressees, listOpenDecisions, loadThread, openHolds } from './data'
+import { HOLDS_SHOWN } from './limits'
 
 // Page loaders: check the signed-in user first, then call the data function.
 // Cached for one request, so a page and what it renders share one set of queries.
@@ -35,6 +36,12 @@ export const loadThreadEntry = cache(async (slug: string, number: unknown, entry
   if (!read.ok) return null
   const found = read.value.entries[0]
   return found?.number === entry ? found : null
+})
+
+/** The card's open blocking questions and Decisions, the first `HOLDS_SHOWN` with who can lift each, and how many there are (the Waiting on sheet). */
+export const loadOpenHolds = cache(async (slug: string, number: unknown) => {
+  const user = await requireUser()
+  return openHolds(getDb(), user, slug, number, { limit: HOLDS_SHOWN })
 })
 
 /** The stamp of one card (what the open card page polls): whether it changed since it was drawn. */

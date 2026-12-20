@@ -2,7 +2,7 @@
 type: decisions
 status: active
 owner: product
-updated: 2026-12-14
+updated: 2026-12-19
 ---
 
 # Decisions
@@ -61,7 +61,12 @@ The table keeps the columns it had in the spec. Where a row records a date, a re
 | 46 | Settled 2026-12-14: an inbox item for a tag, an answer or a picked Decision closes only when its recipient dismisses it. There is no reply link. | n/a |
 | 47 | Settled 2026-12-14: a new Decision creates no inbox item for the owner; it is listed on the Decisions page. A tag inside a Decision and a pick still create items. | n/a |
 | 48 | Settled 2026-12-14: creating a card notifies the holders of the role that acts on the first stage (a handoff into Backlog). Wakes for several new cards are to be combined (task A11). | n/a |
-| 49 | Settled 2026-12-14: when a question or a Decision is withdrawn by someone other than its asker, the asker gets an inbox item. It is built in a follow-up task after the inbox routes (a second migration adds the cause). | n/a |
+| 49 | Settled 2026-12-14: when a question or a Decision is withdrawn by someone other than its asker, the asker gets an inbox item, which names who withdrew it and closes when the asker dismisses it. Built in task A8e. | n/a |
+| 50 | Settled 2026-12-17: an item on the owner's inbox page shows a link to the entry, why he got it, who wrote it and when. It shows no message text. | n/a |
+| 51 | Settled 2026-12-17: dismissing a question or a handoff asks first and says the question stays open and still holds the card. A tag, an answer or a picked Decision is dismissed in one press. | n/a |
+| 52 | Settled 2026-12-17: the card page lists at most 20 holds, each with who asked, who can answer or pick and who can withdraw, then says how many more there are. | n/a |
+| 53 | Settled 2026-12-17: the inbox page refreshes itself while open, like the board and the Decisions page (task A9b). | n/a |
+| 54 | Settled 2026-12-18: an open card page also redraws when a member is disabled, a membership or a role changes, or a role or stage is renamed or archived (task A9b). | n/a |
 
 ## Not yet confirmed
 

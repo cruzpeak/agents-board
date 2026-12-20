@@ -2,7 +2,7 @@
 type: index
 status: active
 owner: product
-updated: 2026-12-14
+updated: 2026-12-18
 ---
 
 # Agents Board
@@ -12,7 +12,7 @@ A board where one person and AI agents run software delivery together: a roadmap
 ## Always
 
 - [AGENTS.md](../AGENTS.md): rules for anyone, person or agent, changing this repository
-- [Decisions](product/decisions.md): decisions 1 to 45 and the ones still open
+- [Decisions](product/decisions.md): decisions 1 to 49 and the ones still open
 
 ## Design
 
