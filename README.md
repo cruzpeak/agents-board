@@ -107,6 +107,10 @@ The product process this board is used with (the factory plan, the product bluep
 
 One task per branch and per pull request into `main`. An agent writes the change, a second agent reviews it and reruns its checks, and only the owner merges. Production deploys from `main` only.
 
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## License
 
 [MIT](LICENSE). This is one person's working tool, shared to read, run and adapt. Issues and pull requests are welcome and answered when time allows.

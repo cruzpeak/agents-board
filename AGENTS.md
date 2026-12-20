@@ -23,7 +23,7 @@ Run typecheck, lint, test:unit and build before opening a pull request.
 - Agents never merge.
 - A merge to `main` counts as deployed only when a fact that only a deployment changes says so: the Vercel status on the merge commit, and for a migration its row in `supabase_migrations.schema_migrations`; `/api/health` and CI on `main` do not show which release is live. The coordinator checks both after every merge (the migration row through the Supabase connector, decision 44) and tells the owner if either is missing (`specs/SPEC.md`, section 12, "Deploying").
 - PR titles follow Conventional Commits with a lowercase subject: `feat: ...`, `fix: ...`, `chore: ...`, `docs: ...`.
-- A pull request stacked on another one targets that branch and stays a draft. A stacked pull request merged as it is lands in its parent branch, not in `main`, and branch protection is off, so nothing else stops it: the coordinator retargets it with `gh pr edit <n> --base main` as soon as the pull request below it is merged, and tells the owner not to merge a pull request whose base is not `main`.
+- A pull request stacked on another one targets that branch and stays a draft. A stacked pull request merged as it is lands in its parent branch, not in `main`, and branch protection covers only `main`, so nothing else stops it: the coordinator retargets it with `gh pr edit <n> --base main` as soon as the pull request below it is merged, and tells the owner not to merge a pull request whose base is not `main`.
 - A task built on a branch that is still under review takes that branch's later fixes by a merge commit (no rebase, no force push) before it is called ready, and is tested again.
 
 ## Rules
