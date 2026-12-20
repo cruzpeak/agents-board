@@ -1,0 +1,14 @@
+name: Set up pnpm, Node and dependencies
+description: The same toolchain and install for every CI job.
+runs:
+  using: composite
+  steps:
+    # No version input: pnpm/action-setup reads it from `packageManager` in package.json.
+    - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+    - uses: actions/setup-node@v7
+      with:
+        node-version: 24
+        check-latest: true
+        cache: pnpm
+    - run: pnpm install --frozen-lockfile
+      shell: bash

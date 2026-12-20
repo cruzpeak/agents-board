@@ -1,10 +1,16 @@
 name: CI
 
-# One job named `CI`, so a single required check can be made from it later.
-# No secrets and no deploy steps: the build must work with nothing but the
-# repository contents. The database and browser tests use a throwaway local
-# Supabase stack started inside the job; its keys are the local demo keys read
-# from `supabase status`, masked, and never stored in the repository.
+# Three kinds of job run side by side, and one job named `CI` reports them all, so
+# a single required check covers everything:
+#   - `checks`: typecheck, lint, unit tests, the build and the clean-tree checks;
+#   - `db`: the database tests, split by file across shards;
+#   - `e2e`: the browser tests, split by file across shards.
+# Each database and browser shard starts its own throwaway local Supabase stack, so
+# shards never share a database and the tests inside a shard still run one file
+# after the other, as before. No secrets and no deploy steps: the build must work
+# with nothing but the repository contents. The stack's keys are the local demo
+# keys read from `supabase status`, masked, and never stored in the repository
+# (.github/actions/local-supabase).
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
@@ -20,22 +26,15 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  ci:
-    name: CI
+  checks:
+    name: Checks
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      # No version input: pnpm/action-setup reads it from `packageManager` in package.json.
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          check-latest: true
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/setup
 
       # next-env.d.ts is gitignored, so a clean checkout has no Next types.
       # `next typegen` writes them (and the route types) without a full build,
@@ -48,6 +47,7 @@ jobs:
 
       # Turbopack build cache, keyed on the lockfile and Next config. No broad
       # restore-key: a stale cache from another lockfile can cost more than a cold build.
+      # This job saves it; the browser shards only restore it.
       - uses: actions/cache@v6
         with:
           path: .next/cache
@@ -101,59 +101,47 @@ jobs:
             exit 1
           fi
 
-      # Local Supabase stack for the database and browser tests. Only Postgres, Auth
-      # and the API gateway start: every other service is excluded because nothing
-      # here uses it (the app talks to Auth and, through Drizzle, to Postgres), which
-      # saves pulling roughly a dozen Docker images. `start` applies supabase/migrations.
-      # Its output goes to a file because its last line is a JSON object holding every key
-      # (database URL, API URL, publishable, secret, JWT secret, anon and service-role
-      # keys). On failure that line and anything that looks like a key are dropped, not
-      # edited, before the rest is printed.
-      - name: Start local Supabase
+  db:
+    name: Database tests (${{ matrix.shard }}/3)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      # Every shard reports, so one failure does not hide another.
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - uses: ./.github/actions/local-supabase
+      # Vitest splits the files by count; inside a shard they still run one after the other.
+      - run: pnpm test:db --shard=${{ matrix.shard }}/3
+
+      - name: Tree clean after database tests
         run: |
-          if ! pnpm exec supabase start -x realtime,storage-api,imgproxy,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor > "$RUNNER_TEMP/supabase-start.log" 2>&1; then
-            grep -v -E '^[[:space:]]*[{[]|KEY|SECRET|DB_URL|eyJ|sb_(publishable|secret)_' "$RUNNER_TEMP/supabase-start.log" || true
-            echo "::error::supabase start failed."
+          if [ -n "$(git status --porcelain)" ]; then
+            echo "::error::The database tests changed or added files."
+            git status --porcelain
+            git diff
             exit 1
           fi
-          docker ps --format '{{.Names}}: {{.Status}}'
 
-      # Mask every value `supabase status` reports (not only the ones the next steps use:
-      # the database tests also read the JWT secret and could print it in a failed
-      # assertion), then hand the five the app and tests need to the next steps through
-      # GITHUB_ENV. Masking comes first, before anything else can print a value.
-      - name: Export local Supabase settings
-        run: |
-          status=$(pnpm exec supabase status -o env)
-          count=0
-          while IFS= read -r line; do
-            value=${line#*=}
-            value=${value#\"}
-            value=${value%\"}
-            # Skip empty or very short values: masking them would blank unrelated log text.
-            if [ "${#value}" -ge 4 ]; then
-              echo "::add-mask::$value"
-              count=$((count + 1))
-            fi
-          done <<< "$status"
-          echo "Masked $count values."
-          get() { printf '%s\n' "$status" | sed -n "s/^$1=\"\(.*\)\"$/\1/p" | head -n 1; }
-          api_url=$(get API_URL)
-          publishable=$(get PUBLISHABLE_KEY)
-          secret=$(get SECRET_KEY)
-          db_url=$(get DB_URL)
-          for v in "$api_url" "$publishable" "$secret" "$db_url"; do
-            if [ -z "$v" ]; then echo "::error::supabase status did not give every value."; exit 1; fi
-            echo "::add-mask::$v"
-          done
-          {
-            echo "NEXT_PUBLIC_SUPABASE_URL=$api_url"
-            echo "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=$publishable"
-            echo "SUPABASE_SECRET_KEY=$secret"
-            echo "POSTGRES_URL=$db_url"
-            echo "POSTGRES_URL_NON_POOLING=$db_url"
-          } >> "$GITHUB_ENV"
-      - run: pnpm test:db
+  e2e:
+    name: Browser tests (${{ matrix.shard }}/4)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - uses: ./.github/actions/local-supabase
 
       # Chromium is cached per exact Playwright version. A cache hit skips the download;
       # the system libraries it needs are installed in both cases.
@@ -178,13 +166,20 @@ jobs:
       - name: Install Chromium system libraries
         if: steps.playwright-cache.outputs.cache-hit == 'true'
         run: pnpm exec playwright install-deps chromium
-      # Runs against a production build (the config builds, then `next start`).
-      - run: pnpm test:e2e
+      # The Playwright config builds, then runs `next start`: restore the build cache the
+      # `checks` job saves so that build is quick.
+      - uses: actions/cache/restore@v6
+        with:
+          path: .next/cache
+          key: ${{ runner.os }}-nextcache-${{ hashFiles('pnpm-lock.yaml', 'next.config.ts') }}
+      # Playwright splits whole files (the config has fullyParallel off), so the tests of
+      # one file always run together and in order, on one worker.
+      - run: pnpm test:e2e --shard=${{ matrix.shard }}/4
       - name: Upload Playwright report
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.shard }}
           path: |
             playwright-report/
             test-results/
@@ -195,8 +190,31 @@ jobs:
       - name: Tree clean after browser tests
         run: |
           if [ -n "$(git status --porcelain)" ]; then
-            echo "::error::The database or browser tests changed or added files."
+            echo "::error::The browser tests changed or added files."
             git status --porcelain
             git diff
             exit 1
           fi
+
+  # The one required check. It passes only when every job above passed: a failed,
+  # cancelled or skipped job fails it. `always()` makes it run (and fail) even when a
+  # job it needs failed, instead of being skipped, which a required check would treat
+  # as missing.
+  ci:
+    name: CI
+    if: always()
+    needs: [checks, db, e2e]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Every job passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Results: $RESULTS"
+          for result in $RESULTS; do
+            if [ "$result" != success ]; then
+              echo "::error::A CI job did not pass ($result)."
+              exit 1
+            fi
+          done
