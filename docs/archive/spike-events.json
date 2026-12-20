@@ -1,0 +1,1653 @@
+{
+  "note": "Copy of the spike board's event log (GET /api/spike/log), exported 2026-11-24 before the spike deployment and its database were removed. Row ids match the ones cited in docs/spike-report.md. Rows after 98 are local test rows written after test C8.",
+  "exported_at": "2026-11-24",
+  "count": 128,
+  "rows": [
+    {
+      "id": 1,
+      "at": "2026-11-24T08:51:19.001138+00:00",
+      "actor": "claude-session",
+      "kind": "report_run",
+      "card_id": "smoke-card-pre-1795510275-live-mwuggjhj",
+      "to_actor": null,
+      "nonce": "pre-1795510275-live-mwuggjhj",
+      "body": {
+        "status": "smoke"
+      }
+    },
+    {
+      "id": 2,
+      "at": "2026-11-24T08:51:19.165292+00:00",
+      "actor": "claude-session",
+      "kind": "message",
+      "card_id": "smoke-card-pre-1795510275-live-mwuggjhj",
+      "to_actor": null,
+      "nonce": "pre-1795510275-live-mwuggjhj",
+      "body": {
+        "text": "hello"
+      }
+    },
+    {
+      "id": 3,
+      "at": "2026-11-24T08:51:19.287618+00:00",
+      "actor": "claude-session",
+      "kind": "question",
+      "card_id": "smoke-card-pre-1795510275-live-mwuggjhj",
+      "to_actor": "admin",
+      "nonce": "pre-1795510275-live-mwuggjhj",
+      "body": {
+        "context": "smoke",
+        "question": "is this working?"
+      }
+    },
+    {
+      "id": 4,
+      "at": "2026-11-24T08:51:21.830926+00:00",
+      "actor": "grok-developer",
+      "kind": "message",
+      "card_id": "smoke-card-pre-1795510275-live-mwuggjhj",
+      "to_actor": null,
+      "nonce": "pre-1795510275-live-mwuggjhj",
+      "body": {
+        "text": "imposter",
+        "reply_to": 3
+      }
+    },
+    {
+      "id": 5,
+      "at": "2026-11-24T08:51:26.502707+00:00",
+      "actor": "admin",
+      "kind": "message",
+      "card_id": "smoke-card-pre-1795510275-live-mwuggjhj",
+      "to_actor": null,
+      "nonce": "pre-1795510275-live-mwuggjhj",
+      "body": {
+        "text": "yes it works",
+        "reply_to": 3
+      }
+    },
+    {
+      "id": 6,
+      "at": "2026-11-24T08:51:43.788176+00:00",
+      "actor": "grok-developer",
+      "kind": "message",
+      "card_id": "pre-1795510275-card",
+      "to_actor": null,
+      "nonce": "pre-1795510275-rest",
+      "body": {
+        "text": "hi"
+      }
+    },
+    {
+      "id": 7,
+      "at": "2026-11-24T08:51:44.420375+00:00",
+      "actor": "claude-session",
+      "kind": "question",
+      "card_id": "pre-1795510275-card",
+      "to_actor": "admin",
+      "nonce": "pre-1795510275-rest",
+      "body": {
+        "context": "",
+        "question": "rest q"
+      }
+    },
+    {
+      "id": 8,
+      "at": "2026-11-24T08:51:44.839587+00:00",
+      "actor": "grok-developer",
+      "kind": "attachment",
+      "card_id": "pre-1795510275-card",
+      "to_actor": null,
+      "nonce": "pre-1795510275-rest",
+      "body": {
+        "size": 307200,
+        "sha256": "90795a78ebc700fd3996da5f35e1439906e420e16af04999a94973dcbfc0e0a8",
+        "filename": "f2.bin"
+      }
+    },
+    {
+      "id": 9,
+      "at": "2026-11-24T08:51:55.266987+00:00",
+      "actor": "claude-session",
+      "kind": "question",
+      "card_id": "pre-1795510275-anscard",
+      "to_actor": "grok-developer",
+      "nonce": "pre-1795510275-ans",
+      "body": {
+        "context": "",
+        "question": "live answer path"
+      }
+    },
+    {
+      "id": 10,
+      "at": "2026-11-24T08:51:55.466008+00:00",
+      "actor": "admin",
+      "kind": "message",
+      "card_id": "pre-1795510275-anscard",
+      "to_actor": null,
+      "nonce": "pre-1795510275-ans",
+      "body": {
+        "text": "imposter",
+        "reply_to": 9
+      }
+    },
+    {
+      "id": 11,
+      "at": "2026-11-24T08:52:01.777225+00:00",
+      "actor": "grok-developer",
+      "kind": "message",
+      "card_id": "pre-1795510275-anscard",
+      "to_actor": null,
+      "nonce": "pre-1795510275-ans",
+      "body": {
+        "text": "real answer",
+        "reply_to": 9
+      }
+    },
+    {
+      "id": 12,
+      "at": "2026-11-24T08:52:16.746629+00:00",
+      "actor": "claude-session",
+      "kind": "report_run",
+      "card_id": "smoke-card-pre-1795510275-local-mwughu2r",
+      "to_actor": null,
+      "nonce": "pre-1795510275-local-mwughu2r",
+      "body": {
+        "status": "smoke"
+      }
+    },
+    {
+      "id": 13,
+      "at": "2026-11-24T08:52:16.816557+00:00",
+      "actor": "claude-session",
+      "kind": "message",
+      "card_id": "smoke-card-pre-1795510275-local-mwughu2r",
+      "to_actor": null,
+      "nonce": "pre-1795510275-local-mwughu2r",
+      "body": {
+        "text": "hello"
+      }
+    },
+    {
+      "id": 14,
+      "at": "2026-11-24T08:52:16.952806+00:00",
+      "actor": "claude-session",
+      "kind": "question",
+      "card_id": "smoke-card-pre-1795510275-local-mwughu2r",
+      "to_actor": "admin",
+      "nonce": "pre-1795510275-local-mwughu2r",
+      "body": {
+        "context": "smoke",
+        "question": "is this working?"
+      }
+    },
+    {
+      "id": 15,
+      "at": "2026-11-24T08:52:19.475368+00:00",
+      "actor": "grok-developer",
+      "kind": "message",
+      "card_id": "smoke-card-pre-1795510275-local-mwughu2r",
+      "to_actor": null,
+      "nonce": "pre-1795510275-local-mwughu2r",
+      "body": {
+        "text": "imposter",
+        "reply_to": 14
+      }
+    },
+    {
+      "id": 16,
+      "at": "2026-11-24T08:52:24.119806+00:00",
+      "actor": "admin",
+      "kind": "message",
+      "card_id": "smoke-card-pre-1795510275-local-mwughu2r",
+      "to_actor": null,
+      "nonce": "pre-1795510275-local-mwughu2r",
+      "body": {
+        "text": "yes it works",
+        "reply_to": 14
+      }
+    },
+    {
+      "id": 17,
+      "at": "2026-11-24T08:54:10.096752+00:00",
+      "actor": "claude-session",
+      "kind": "report_run",
+      "card_id": "smoke-card-sup-1795510449-mwugk9a1",
+      "to_actor": null,
+      "nonce": "sup-1795510449-mwugk9a1",
+      "body": {
+        "status": "smoke"
+      }
+    },
+    {
+      "id": 18,
+      "at": "2026-11-24T08:54:10.206919+00:00",
+      "actor": "claude-session",
+      "kind": "message",
+      "card_id": "smoke-card-sup-1795510449-mwugk9a1",
+      "to_actor": null,
+      "nonce": "sup-1795510449-mwugk9a1",
+      "body": {
+        "text": "hello"
+      }
+    },
+    {
+      "id": 19,
+      "at": "2026-11-24T08:54:10.316165+00:00",
+      "actor": "claude-session",
+      "kind": "question",
+      "card_id": "smoke-card-sup-1795510449-mwugk9a1",
+      "to_actor": "admin",
+      "nonce": "sup-1795510449-mwugk9a1",
+      "body": {
+        "context": "smoke",
+        "question": "is this working?"
+      }
+    },
+    {
+      "id": 20,
+      "at": "2026-11-24T08:54:12.823357+00:00",
+      "actor": "grok-developer",
+      "kind": "message",
+      "card_id": "smoke-card-sup-1795510449-mwugk9a1",
+      "to_actor": null,
+      "nonce": "sup-1795510449-mwugk9a1",
+      "body": {
+        "text": "imposter",
+        "reply_to": 19
+      }
+    },
+    {
+      "id": 21,
+      "at": "2026-11-24T08:54:17.462353+00:00",
+      "actor": "admin",
+      "kind": "message",
+      "card_id": "smoke-card-sup-1795510449-mwugk9a1",
+      "to_actor": null,
+      "nonce": "sup-1795510449-mwugk9a1",
+      "body": {
+        "text": "yes it works",
+        "reply_to": 19
+      }
+    },
+    {
+      "id": 22,
+      "at": "2026-11-24T08:54:57.82197+00:00",
+      "actor": "admin",
+      "kind": "question",
+      "card_id": "sup-1795510449-card",
+      "to_actor": "grok-developer",
+      "nonce": "sup-1795510449-ans",
+      "body": {
+        "context": "",
+        "question": "sup q"
+      }
+    },
+    {
+      "id": 23,
+      "at": "2026-11-24T08:54:58.192775+00:00",
+      "actor": "grok-developer",
+      "kind": "attachment",
+      "card_id": "sup-1795510449-card",
+      "to_actor": null,
+      "nonce": "sup-1795510449-rest",
+      "body": {
+        "size": 307200,
+        "sha256": "8107ca644bfae6a18412a7dc1aa7feb0f054ab40800be5b2dd433bb1a03a9b96",
+        "filename": "sup.bin"
+      }
+    },
+    {
+      "id": 24,
+      "at": "2026-11-24T08:55:09.329855+00:00",
+      "actor": "grok-developer",
+      "kind": "message",
+      "card_id": "sup-1795510449-card",
+      "to_actor": null,
+      "nonce": "sup-1795510449-rest",
+      "body": {
+        "text": "hi"
+      }
+    },
+    {
+      "id": 25,
+      "at": "2026-11-24T08:55:23.509237+00:00",
+      "actor": "admin",
+      "kind": "message",
+      "card_id": "sup-1795510449-card",
+      "to_actor": null,
+      "nonce": "sup-1795510449-ans",
+      "body": {
+        "text": "imposter",
+        "reply_to": 22
+      }
+    },
+    {
+      "id": 26,
+      "at": "2026-11-24T08:55:27.768216+00:00",
+      "actor": "grok-developer",
+      "kind": "message",
+      "card_id": "sup-1795510449-card",
+      "to_actor": null,
+      "nonce": "sup-1795510449-ans",
+      "body": {
+        "text": "real",
+        "reply_to": 22
+      }
+    },
+    {
+      "id": 27,
+      "at": "2026-11-24T08:55:45.789214+00:00",
+      "actor": "claude-session",
+      "kind": "question",
+      "card_id": "sup-1795510449-w50",
+      "to_actor": "admin",
+      "nonce": "sup-1795510449-w50",
+      "body": {
+        "context": "",
+        "question": "nobody answers (supervisor wait test)"
+      }
+    },
+    {
+      "id": 28,
+      "at": "2026-11-24T08:56:15.84885+00:00",
+      "actor": "claude-session",
+      "kind": "report_run",
+      "card_id": "smoke-card-sup-1795510449-local-mwugmys1",
+      "to_actor": null,
+      "nonce": "sup-1795510449-local-mwugmys1",
+      "body": {
+        "status": "smoke"
+      }
+    },
+    {
+      "id": 29,
+      "at": "2026-11-24T08:56:15.907062+00:00",
+      "actor": "claude-session",
+      "kind": "message",
+      "card_id": "smoke-card-sup-1795510449-local-mwugmys1",
+      "to_actor": null,
+      "nonce": "sup-1795510449-local-mwugmys1",
+      "body": {
+        "text": "hello"
+      }
+    },
+    {
+      "id": 30,
+      "at": "2026-11-24T08:56:15.965835+00:00",
+      "actor": "claude-session",
+      "kind": "question",
+      "card_id": "smoke-card-sup-1795510449-local-mwugmys1",
+      "to_actor": "admin",
+      "nonce": "sup-1795510449-local-mwugmys1",
+      "body": {
+        "context": "smoke",
+        "question": "is this working?"
+      }
+    },
+    {
+      "id": 31,
+      "at": "2026-11-24T08:56:18.314944+00:00",
+      "actor": "grok-developer",
+      "kind": "message",
+      "card_id": "smoke-card-sup-1795510449-local-mwugmys1",
+      "to_actor": null,
+      "nonce": "sup-1795510449-local-mwugmys1",
+      "body": {
+        "text": "imposter",
+        "reply_to": 30
+      }
+    },
+    {
+      "id": 32,
+      "at": "2026-11-24T08:56:23.286882+00:00",
+      "actor": "admin",
+      "kind": "message",
+      "card_id": "smoke-card-sup-1795510449-local-mwugmys1",
+      "to_actor": null,
+      "nonce": "sup-1795510449-local-mwugmys1",
+      "body": {
+        "text": "yes it works",
+        "reply_to": 30
+      }
+    },
+    {
+      "id": 33,
+      "at": "2026-11-24T08:56:57.918925+00:00",
+      "actor": "admin",
+      "kind": "message",
+      "card_id": "sup-1795510449-w50",
+      "to_actor": null,
+      "nonce": "sup-1795510449-w50",
+      "body": {
+        "text": "closed by supervisor",
+        "reply_to": 27
+      }
+    },
+    {
+      "id": 34,
+      "at": "2026-11-24T08:59:15.143847+00:00",
+      "actor": "claude-session",
+      "kind": "report_run",
+      "card_id": "smoke-card-smoke-mwugqrw3",
+      "to_actor": null,
+      "nonce": "smoke-mwugqrw3",
+      "body": {
+        "status": "smoke"
+      }
+    },
+    {
+      "id": 35,
+      "at": "2026-11-24T08:59:15.292555+00:00",
+      "actor": "claude-session",
+      "kind": "message",
+      "card_id": "smoke-card-smoke-mwugqrw3",
+      "to_actor": null,
+      "nonce": "smoke-mwugqrw3",
+      "body": {
+        "text": "hello"
+      }
+    },
+    {
+      "id": 36,
+      "at": "2026-11-24T08:59:15.450482+00:00",
+      "actor": "claude-session",
+      "kind": "question",
+      "card_id": "smoke-card-smoke-mwugqrw3",
+      "to_actor": "admin",
+      "nonce": "smoke-mwugqrw3",
+      "body": {
+        "context": "smoke",
+        "question": "is this working?"
+      }
+    },
+    {
+      "id": 37,
+      "at": "2026-11-24T08:59:17.928847+00:00",
+      "actor": "grok-developer",
+      "kind": "message",
+      "card_id": "smoke-card-smoke-mwugqrw3",
+      "to_actor": null,
+      "nonce": "smoke-mwugqrw3",
+      "body": {
+        "text": "imposter",
+        "reply_to": 36
+      }
+    },
+    {
+      "id": 38,
+      "at": "2026-11-24T08:59:23.387118+00:00",
+      "actor": "admin",
+      "kind": "message",
+      "card_id": "smoke-card-smoke-mwugqrw3",
+      "to_actor": null,
+      "nonce": "smoke-mwugqrw3",
+      "body": {
+        "text": "yes it works",
+        "reply_to": 36
+      }
+    },
+    {
+      "id": 39,
+      "at": "2026-11-24T10:02:42.169519+00:00",
+      "actor": "claude-session",
+      "kind": "report_run",
+      "card_id": "spike-c2-1795514551",
+      "to_actor": null,
+      "nonce": "c2-1795514551",
+      "body": {
+        "note": "C2 start",
+        "status": "started"
+      }
+    },
+    {
+      "id": 40,
+      "at": "2026-11-24T10:02:44.928347+00:00",
+      "actor": "claude-session",
+      "kind": "report_run",
+      "card_id": "spike-c2-1795514551",
+      "to_actor": null,
+      "nonce": "c2-1795514551",
+      "body": {
+        "note": "C2 done, rows seen: 1, transport: mcp",
+        "status": "done"
+      }
+    },
+    {
+      "id": 41,
+      "at": "2026-11-24T10:03:03.686743+00:00",
+      "actor": "claude-session",
+      "kind": "report_run",
+      "card_id": "spike-c3-1795514573",
+      "to_actor": null,
+      "nonce": "c3-1795514573",
+      "body": {
+        "status": "started"
+      }
+    },
+    {
+      "id": 42,
+      "at": "2026-11-24T10:03:03.935108+00:00",
+      "actor": "claude-session",
+      "kind": "question",
+      "card_id": "spike-c3-1795514573",
+      "to_actor": "admin",
+      "nonce": "c3-1795514573",
+      "body": {
+        "context": "C3 test; the answer is a short code word",
+        "question": "What is the code word for this run?"
+      }
+    },
+    {
+      "id": 43,
+      "at": "2026-11-24T10:04:35.120675+00:00",
+      "actor": "admin",
+      "kind": "message",
+      "card_id": "spike-c3-1795514573",
+      "to_actor": null,
+      "nonce": "c3-1795514573",
+      "body": {
+        "text": "e456eb20",
+        "reply_to": 42
+      }
+    },
+    {
+      "id": 44,
+      "at": "2026-11-24T10:04:38.292991+00:00",
+      "actor": "claude-session",
+      "kind": "message",
+      "card_id": "spike-c3-1795514573",
+      "to_actor": null,
+      "nonce": "c3-1795514573",
+      "body": {
+        "text": "Got answer: \"e456eb20\"",
+        "reply_to": 42
+      }
+    },
+    {
+      "id": 45,
+      "at": "2026-11-24T10:04:38.807296+00:00",
+      "actor": "claude-session",
+      "kind": "report_run",
+      "card_id": "spike-c3-1795514573",
+      "to_actor": null,
+      "nonce": "c3-1795514573",
+      "body": {
+        "note": "Made 2 wait_for_reply calls (first no_reply_yet, second answered).",
+        "status": "answered"
+      }
+    },
+    {
+      "id": 46,
+      "at": "2026-11-24T10:05:03.892329+00:00",
+      "actor": "claude-session",
+      "kind": "report_run",
+      "card_id": "spike-c5-1795514695",
+      "to_actor": null,
+      "nonce": "c5-1795514695",
+      "body": {
+        "status": "started"
+      }
+    },
+    {
+      "id": 47,
+      "at": "2026-11-24T10:05:18.271938+00:00",
+      "actor": "claude-session",
+      "kind": "report_run",
+      "card_id": "spike-c5-1795514695",
+      "to_actor": null,
+      "nonce": "c5-1795514695",
+      "body": {
+        "sha": "397fa9a97ad7c3dc69bd9068f1cf77b0908755f3",
+        "note": "gh --version: 0; gh auth status: 1, \"github.com\" then \"X Failed to log in to github.com using token (GH_TOKEN)\" / \"The token in GH_TOKEN is invalid.\"; gh pr create: failed, exit 1, \"HTTP 403: GitHub GraphQL is not available from Claude Code sessions; use the REST API (gh api repos/{owner}/{repo}/...)...\"; gh api: worked (exit 0, draft PR #1); third way: none needed",
+        "branch": "spike/c5-c5-1795514695",
+        "pr_url": "https://github.com/cruzpeak/agents-office-sandbox/pull/1",
+        "status": "pr_opened"
+      }
+    },
+    {
+      "id": 48,
+      "at": "2026-11-24T10:05:45.4898+00:00",
+      "actor": "claude-session",
+      "kind": "report_run",
+      "card_id": "spike-c5-1795514695",
+      "to_actor": null,
+      "nonce": "c6-1795514736",
+      "body": {
+        "status": "started"
+      }
+    },
+    {
+      "id": 49,
+      "at": "2026-11-24T10:05:55.086098+00:00",
+      "actor": "claude-session",
+      "kind": "report_run",
+      "card_id": "spike-c5-1795514695",
+      "to_actor": null,
+      "nonce": "c6-1795514736",
+      "body": {
+        "sha": "f5da6fc2407a25fe77fd88943af8c36ae48a77f9",
+        "note": "read progress file first: yes",
+        "branch": "spike/c5-c5-1795514695",
+        "status": "continued"
+      }
+    },
+    {
+      "id": 50,
+      "at": "2026-11-24T10:06:17.498051+00:00",
+      "actor": "claude-session",
+      "kind": "report_run",
+      "card_id": "spike-c7-1795514768",
+      "to_actor": null,
+      "nonce": "c7-1795514768",
+      "body": {
+        "status": "started"
+      }
+    },
+    {
+      "id": 51,
+      "at": "2026-11-24T10:06:22.98713+00:00",
+      "actor": "claude-session",
+      "kind": "message",
+      "card_id": "spike-c7-1795514768",
+      "to_actor": null,
+      "nonce": "c7-1795514768",
+      "body": {
+        "text": "The repo has 4 tracked files:\n1. CLAUDE.md: project rules for sessions (do only the brief, report via agents-office MCP, never leak the token, never merge, open PRs as drafts).\n2. README.md: describes the repo as a throwaway for the agents-office milestone 0 spike and lists its files.\n3. .mcp.json: configures the `agents-office` HTTP MCP server (URL + bearer-token auth header).\n4. .claude/settings.json: enables the agents-office MCP server and pre-allows its five tools (report_run, post_message, ask, get_messages, wait_for_reply).\nNote: README mentions PROGRESS.md (from the C5/C6 tests), but it does not exist in this checkout."
+      }
+    },
+    {
+      "id": 52,
+      "at": "2026-11-24T10:06:24.756148+00:00",
+      "actor": "claude-session",
+      "kind": "report_run",
+      "card_id": "spike-c7-1795514768",
+      "to_actor": null,
+      "nonce": "c7-1795514768",
+      "body": {
+        "note": "no changes made",
+        "status": "consulted"
+      }
+    },
+    {
+      "id": 53,
+      "at": "2026-11-24T10:06:44.813312+00:00",
+      "actor": "claude-session",
+      "kind": "report_run",
+      "card_id": "spike-c4-1795514794",
+      "to_actor": null,
+      "nonce": "c4-1795514794",
+      "body": {
+        "note": "T0=1795514801",
+        "status": "started"
+      }
+    },
+    {
+      "id": 54,
+      "at": "2026-11-24T10:06:45.032851+00:00",
+      "actor": "claude-session",
+      "kind": "question",
+      "card_id": "spike-c4-1795514794",
+      "to_actor": "admin",
+      "nonce": "c4-1795514794",
+      "body": {
+        "context": "",
+        "question": "C4 long wait, nobody will answer"
+      }
+    },
+    {
+      "id": 55,
+      "at": "2026-11-24T10:07:51.212366+00:00",
+      "actor": "claude-session",
+      "kind": "report_run",
+      "card_id": "spike-c4-1795514794",
+      "to_actor": null,
+      "nonce": "c4-1795514794",
+      "body": {
+        "note": "elapsed=67s waited_ms=n/a cap_seconds=n/a capped=n/a result=MCP server \"agents-office\" tool \"wait_for_reply\" timed out after 60s",
+        "status": "wait_failed"
+      }
+    },
+    {
+      "id": 56,
+      "at": "2026-11-24T10:09:16.888944+00:00",
+      "actor": "admin",
+      "kind": "wake",
+      "card_id": "g1-card",
+      "to_actor": "grok-developer",
+      "nonce": "g1-1-1795514955",
+      "body": {
+        "error": null,
+        "event": "spike_wake",
+        "sent_at": "2026-11-24T10:09:16.290Z",
+        "duration_ms": 548,
+        "http_status": 200
+      }
+    },
+    {
+      "id": 57,
+      "at": "2026-11-24T10:10:12.647991+00:00",
+      "actor": "grok-developer",
+      "kind": "message",
+      "card_id": "g1-card",
+      "to_actor": null,
+      "nonce": "g1-1-1795514955",
+      "body": {
+        "text": "Acknowledged spike_wake on g1-card. No questions or other open items in the inbox."
+      }
+    },
+    {
+      "id": 58,
+      "at": "2026-11-24T10:10:28.63328+00:00",
+      "actor": "admin",
+      "kind": "wake",
+      "card_id": "g1-card",
+      "to_actor": "grok-developer",
+      "nonce": "g1-2-1795515027",
+      "body": {
+        "error": null,
+        "event": "spike_wake",
+        "sent_at": "2026-11-24T10:10:28.043Z",
+        "duration_ms": 546,
+        "http_status": 200
+      }
+    },
+    {
+      "id": 59,
+      "at": "2026-11-24T10:10:56.739919+00:00",
+      "actor": "grok-developer",
+      "kind": "message",
+      "card_id": "g1-card",
+      "to_actor": null,
+      "nonce": "g1-2-1795515027",
+      "body": {
+        "text": "Acknowledged spike_wake on g1-card. Inbox had this wake row only; no questions to answer."
+      }
+    },
+    {
+      "id": 60,
+      "at": "2026-11-24T10:11:08.578365+00:00",
+      "actor": "admin",
+      "kind": "wake",
+      "card_id": "g1-card",
+      "to_actor": "grok-developer",
+      "nonce": "g1-3-1795515067",
+      "body": {
+        "error": null,
+        "event": "spike_wake",
+        "sent_at": "2026-11-24T10:11:08.022Z",
+        "duration_ms": 512,
+        "http_status": 200
+      }
+    },
+    {
+      "id": 61,
+      "at": "2026-11-24T10:11:34.017259+00:00",
+      "actor": "grok-developer",
+      "kind": "message",
+      "card_id": "g1-card",
+      "to_actor": null,
+      "nonce": "g1-3-1795515067",
+      "body": {
+        "text": "Acknowledged spike_wake. No open questions or other tasks in inbox."
+      }
+    },
+    {
+      "id": 62,
+      "at": "2026-11-24T10:11:49.974597+00:00",
+      "actor": "admin",
+      "kind": "message",
+      "card_id": "g2-card",
+      "to_actor": null,
+      "nonce": "g2-filler",
+      "body": {
+        "text": "filler 1"
+      }
+    },
+    {
+      "id": 63,
+      "at": "2026-11-24T10:11:50.162033+00:00",
+      "actor": "admin",
+      "kind": "message",
+      "card_id": "g2-card",
+      "to_actor": null,
+      "nonce": "g2-filler",
+      "body": {
+        "text": "filler 2"
+      }
+    },
+    {
+      "id": 64,
+      "at": "2026-11-24T10:11:50.437592+00:00",
+      "actor": "admin",
+      "kind": "message",
+      "card_id": "g2-card",
+      "to_actor": null,
+      "nonce": "g2-filler",
+      "body": {
+        "text": "filler 3"
+      }
+    },
+    {
+      "id": 65,
+      "at": "2026-11-24T10:11:50.714386+00:00",
+      "actor": "admin",
+      "kind": "message",
+      "card_id": "g2-card",
+      "to_actor": null,
+      "nonce": "g2-filler",
+      "body": {
+        "text": "filler 4"
+      }
+    },
+    {
+      "id": 66,
+      "at": "2026-11-24T10:11:50.992481+00:00",
+      "actor": "admin",
+      "kind": "message",
+      "card_id": "g2-card",
+      "to_actor": null,
+      "nonce": "g2-filler",
+      "body": {
+        "text": "filler 5"
+      }
+    },
+    {
+      "id": 67,
+      "at": "2026-11-24T10:11:51.266105+00:00",
+      "actor": "admin",
+      "kind": "question",
+      "card_id": "g2-card",
+      "to_actor": "grok-developer",
+      "nonce": "g2-61",
+      "body": {
+        "context": "",
+        "question": "Read GET /api/v1/events?since=61 with your token and report both the count and the last_id you saw, and whether has_more was true."
+      }
+    },
+    {
+      "id": 68,
+      "at": "2026-11-24T10:11:51.831488+00:00",
+      "actor": "admin",
+      "kind": "wake",
+      "card_id": "g2-card",
+      "to_actor": "grok-developer",
+      "nonce": "g2-61",
+      "body": {
+        "error": null,
+        "event": "question",
+        "sent_at": "2026-11-24T10:11:51.275Z",
+        "duration_ms": 518,
+        "http_status": 200
+      }
+    },
+    {
+      "id": 69,
+      "at": "2026-11-24T10:11:55.51861+00:00",
+      "actor": "claude-session",
+      "kind": "question",
+      "card_id": "sup-cap-mwujc9j3",
+      "to_actor": "admin",
+      "nonce": "sup-cap-mwujc9j3",
+      "body": {
+        "context": "",
+        "question": "supervisor cap probe"
+      }
+    },
+    {
+      "id": 70,
+      "at": "2026-11-24T10:12:00.764505+00:00",
+      "actor": "admin",
+      "kind": "message",
+      "card_id": "sup-cap-mwujc9j3",
+      "to_actor": null,
+      "nonce": "sup-cap-mwujc9j3",
+      "body": {
+        "text": "closed by supervisor",
+        "reply_to": 69
+      }
+    },
+    {
+      "id": 71,
+      "at": "2026-11-24T10:12:32.216001+00:00",
+      "actor": "grok-developer",
+      "kind": "message",
+      "card_id": "g2-card",
+      "to_actor": null,
+      "nonce": "g2-61",
+      "body": {
+        "text": "Caught up on GET /api/v1/events?since=61: count=9, last_id=70, has_more=false.",
+        "reply_to": 67
+      }
+    },
+    {
+      "id": 72,
+      "at": "2026-11-24T10:12:36.735493+00:00",
+      "actor": "grok-developer",
+      "kind": "message",
+      "card_id": "g2-card",
+      "to_actor": null,
+      "nonce": "g2-61",
+      "body": {
+        "text": "Acknowledged wake for the g2-card question; reply posted."
+      }
+    },
+    {
+      "id": 73,
+      "at": "2026-11-24T10:12:46.768001+00:00",
+      "actor": "admin",
+      "kind": "question",
+      "card_id": "g3-card",
+      "to_actor": "grok-developer",
+      "nonce": "g3-1795515166",
+      "body": {
+        "context": "",
+        "question": "Create a file of about 300 KB of random data on your machine, upload it as described in your instructions, and quote filename, size and sha256."
+      }
+    },
+    {
+      "id": 74,
+      "at": "2026-11-24T10:12:47.332597+00:00",
+      "actor": "admin",
+      "kind": "wake",
+      "card_id": "g3-card",
+      "to_actor": "grok-developer",
+      "nonce": "g3-1795515166",
+      "body": {
+        "error": null,
+        "event": "question",
+        "sent_at": "2026-11-24T10:12:46.777Z",
+        "duration_ms": 529,
+        "http_status": 200
+      }
+    },
+    {
+      "id": 75,
+      "at": "2026-11-24T10:13:30.734762+00:00",
+      "actor": "grok-developer",
+      "kind": "attachment",
+      "card_id": "g3-card",
+      "to_actor": null,
+      "nonce": "g3-1795515166",
+      "body": {
+        "size": 307200,
+        "sha256": "3017055844f8c03dfcc22370d579e9b46c3d6a5aab1fea3d5b98dae9bac77621",
+        "filename": "random-300kb.bin"
+      }
+    },
+    {
+      "id": 76,
+      "at": "2026-11-24T10:13:43.064822+00:00",
+      "actor": "grok-developer",
+      "kind": "message",
+      "card_id": "g3-card",
+      "to_actor": null,
+      "nonce": "g3-1795515166",
+      "body": {
+        "text": "Uploaded a ~300 KB random file. filename: random-300kb.bin, size: 307200, sha256: 3017055844f8c03dfcc22370d579e9b46c3d6a5aab1fea3d5b98dae9bac77621",
+        "reply_to": 73
+      }
+    },
+    {
+      "id": 77,
+      "at": "2026-11-24T10:14:35.923153+00:00",
+      "actor": "claude-session",
+      "kind": "report_run",
+      "card_id": "spike-e1-1795515263",
+      "to_actor": null,
+      "nonce": "e1-1795515263",
+      "body": {
+        "status": "started"
+      }
+    },
+    {
+      "id": 78,
+      "at": "2026-11-24T10:14:36.134564+00:00",
+      "actor": "claude-session",
+      "kind": "question",
+      "card_id": "spike-e1-1795515263",
+      "to_actor": "grok-developer",
+      "nonce": "e1-1795515263",
+      "body": {
+        "context": "E1 test; nobody relays; answer through the API",
+        "question": "Reply with exactly three things on one line: (1) a random 8-character string that you generate yourself, (2) the current date and time on your own machine in ISO 8601 format, (3) the nonce e1-1795515263."
+      }
+    },
+    {
+      "id": 79,
+      "at": "2026-11-24T10:14:36.70178+00:00",
+      "actor": "claude-session",
+      "kind": "wake",
+      "card_id": "spike-e1-1795515263",
+      "to_actor": "grok-developer",
+      "nonce": "e1-1795515263",
+      "body": {
+        "error": null,
+        "event": "question",
+        "sent_at": "2026-11-24T10:14:36.146Z",
+        "duration_ms": 524,
+        "http_status": 200
+      }
+    },
+    {
+      "id": 80,
+      "at": "2026-11-24T10:15:39.369365+00:00",
+      "actor": "grok-developer",
+      "kind": "message",
+      "card_id": "spike-e1-1795515263",
+      "to_actor": null,
+      "nonce": "e1-1795515263",
+      "body": {
+        "text": "XICJIL1e 2026-11-24T11:15:38+01:00 e1-1795515263",
+        "reply_to": 78
+      }
+    },
+    {
+      "id": 81,
+      "at": "2026-11-24T10:15:42.60326+00:00",
+      "actor": "claude-session",
+      "kind": "message",
+      "card_id": "spike-e1-1795515263",
+      "to_actor": null,
+      "nonce": "e1-1795515263",
+      "body": {
+        "text": "The Developer bot answered: \"XICJIL1e 2026-11-24T11:15:38+01:00 e1-1795515263\"",
+        "reply_to": 78
+      }
+    },
+    {
+      "id": 82,
+      "at": "2026-11-24T10:15:44.80656+00:00",
+      "actor": "claude-session",
+      "kind": "report_run",
+      "card_id": "spike-e1-1795515263",
+      "to_actor": null,
+      "nonce": "e1-1795515263",
+      "body": {
+        "note": "answer: XICJIL1e 2026-11-24T11:15:38+01:00 e1-1795515263; wait_for_reply calls: 2",
+        "status": "e2e_ok"
+      }
+    },
+    {
+      "id": 83,
+      "at": "2026-11-24T10:15:46.844855+00:00",
+      "actor": "grok-developer",
+      "kind": "message",
+      "card_id": "spike-e1-1795515263",
+      "to_actor": null,
+      "nonce": "e1-1795515263",
+      "body": {
+        "text": "Wake acknowledged."
+      }
+    },
+    {
+      "id": 84,
+      "at": "2026-11-24T10:16:51.82481+00:00",
+      "actor": "claude-session",
+      "kind": "report_run",
+      "card_id": "spike-c4b-1795515402",
+      "to_actor": null,
+      "nonce": "c4b-1795515402",
+      "body": {
+        "note": "T0=1795515408",
+        "status": "started"
+      }
+    },
+    {
+      "id": 85,
+      "at": "2026-11-24T10:16:52.068769+00:00",
+      "actor": "claude-session",
+      "kind": "question",
+      "card_id": "spike-c4b-1795515402",
+      "to_actor": "admin",
+      "nonce": "c4b-1795515402",
+      "body": {
+        "context": "",
+        "question": "C4 long wait, nobody will answer"
+      }
+    },
+    {
+      "id": 86,
+      "at": "2026-11-24T10:20:58.008062+00:00",
+      "actor": "claude-session",
+      "kind": "report_run",
+      "card_id": "spike-c4b-1795515402",
+      "to_actor": null,
+      "nonce": "c4b-1795515402",
+      "body": {
+        "note": "elapsed=247s waited_ms=239832 cap_seconds=240 capped=false result=no_reply_yet",
+        "status": "waited"
+      }
+    },
+    {
+      "id": 87,
+      "at": "2026-11-24T10:42:49.316324+00:00",
+      "actor": "claude-session",
+      "kind": "report_run",
+      "card_id": "smoke-card-local-sub-mwukfzmj",
+      "to_actor": null,
+      "nonce": "local-sub-mwukfzmj",
+      "body": {
+        "status": "smoke"
+      }
+    },
+    {
+      "id": 88,
+      "at": "2026-11-24T10:42:49.467393+00:00",
+      "actor": "claude-session",
+      "kind": "message",
+      "card_id": "smoke-card-local-sub-mwukfzmj",
+      "to_actor": null,
+      "nonce": "local-sub-mwukfzmj",
+      "body": {
+        "text": "hello"
+      }
+    },
+    {
+      "id": 89,
+      "at": "2026-11-24T10:42:49.540365+00:00",
+      "actor": "claude-session",
+      "kind": "question",
+      "card_id": "smoke-card-local-sub-mwukfzmj",
+      "to_actor": "admin",
+      "nonce": "local-sub-mwukfzmj",
+      "body": {
+        "context": "smoke",
+        "question": "is this working?"
+      }
+    },
+    {
+      "id": 90,
+      "at": "2026-11-24T10:42:51.859768+00:00",
+      "actor": "grok-developer",
+      "kind": "message",
+      "card_id": "smoke-card-local-sub-mwukfzmj",
+      "to_actor": null,
+      "nonce": "local-sub-mwukfzmj",
+      "body": {
+        "text": "imposter",
+        "reply_to": 89
+      }
+    },
+    {
+      "id": 91,
+      "at": "2026-11-24T10:42:56.885874+00:00",
+      "actor": "admin",
+      "kind": "message",
+      "card_id": "smoke-card-local-sub-mwukfzmj",
+      "to_actor": null,
+      "nonce": "local-sub-mwukfzmj",
+      "body": {
+        "text": "yes it works",
+        "reply_to": 89
+      }
+    },
+    {
+      "id": 92,
+      "at": "2026-11-24T10:42:58.644394+00:00",
+      "actor": "claude-session",
+      "kind": "report_run",
+      "card_id": "smoke-card-local-sub-mwukg7cw",
+      "to_actor": null,
+      "nonce": "local-sub-mwukg7cw",
+      "body": {
+        "status": "smoke"
+      }
+    },
+    {
+      "id": 93,
+      "at": "2026-11-24T10:42:58.698175+00:00",
+      "actor": "claude-session",
+      "kind": "message",
+      "card_id": "smoke-card-local-sub-mwukg7cw",
+      "to_actor": null,
+      "nonce": "local-sub-mwukg7cw",
+      "body": {
+        "text": "hello"
+      }
+    },
+    {
+      "id": 94,
+      "at": "2026-11-24T10:42:58.752615+00:00",
+      "actor": "claude-session",
+      "kind": "question",
+      "card_id": "smoke-card-local-sub-mwukg7cw",
+      "to_actor": "admin",
+      "nonce": "local-sub-mwukg7cw",
+      "body": {
+        "context": "smoke",
+        "question": "is this working?"
+      }
+    },
+    {
+      "id": 95,
+      "at": "2026-11-24T10:43:01.152716+00:00",
+      "actor": "grok-developer",
+      "kind": "message",
+      "card_id": "smoke-card-local-sub-mwukg7cw",
+      "to_actor": null,
+      "nonce": "local-sub-mwukg7cw",
+      "body": {
+        "text": "imposter",
+        "reply_to": 94
+      }
+    },
+    {
+      "id": 96,
+      "at": "2026-11-24T10:43:06.286781+00:00",
+      "actor": "admin",
+      "kind": "message",
+      "card_id": "smoke-card-local-sub-mwukg7cw",
+      "to_actor": null,
+      "nonce": "local-sub-mwukg7cw",
+      "body": {
+        "text": "yes it works",
+        "reply_to": 94
+      }
+    },
+    {
+      "id": 97,
+      "at": "2026-11-24T10:44:20.786559+00:00",
+      "actor": "claude-session",
+      "kind": "report_run",
+      "card_id": "spike-c8-1795517051",
+      "to_actor": null,
+      "nonce": "c8-1795517051",
+      "body": {
+        "note": "C2 start",
+        "status": "started"
+      }
+    },
+    {
+      "id": 98,
+      "at": "2026-11-24T10:44:22.879748+00:00",
+      "actor": "claude-session",
+      "kind": "report_run",
+      "card_id": "spike-c8-1795517051",
+      "to_actor": null,
+      "nonce": "c8-1795517051",
+      "body": {
+        "note": "C2 done, rows seen: 1, transport: mcp",
+        "status": "done"
+      }
+    },
+    {
+      "id": 99,
+      "at": "2026-11-24T10:55:16.656961+00:00",
+      "actor": "claude-session",
+      "kind": "report_run",
+      "card_id": "smoke-card-local-mode-mwukw0k2",
+      "to_actor": null,
+      "nonce": "local-mode-mwukw0k2",
+      "body": {
+        "status": "smoke"
+      }
+    },
+    {
+      "id": 100,
+      "at": "2026-11-24T10:55:16.803878+00:00",
+      "actor": "claude-session",
+      "kind": "message",
+      "card_id": "smoke-card-local-mode-mwukw0k2",
+      "to_actor": null,
+      "nonce": "local-mode-mwukw0k2",
+      "body": {
+        "text": "hello"
+      }
+    },
+    {
+      "id": 101,
+      "at": "2026-11-24T10:55:16.96+00:00",
+      "actor": "claude-session",
+      "kind": "question",
+      "card_id": "smoke-card-local-mode-mwukw0k2",
+      "to_actor": "admin",
+      "nonce": "local-mode-mwukw0k2",
+      "body": {
+        "context": "smoke",
+        "question": "is this working?"
+      }
+    },
+    {
+      "id": 102,
+      "at": "2026-11-24T10:55:19.374095+00:00",
+      "actor": "grok-developer",
+      "kind": "message",
+      "card_id": "smoke-card-local-mode-mwukw0k2",
+      "to_actor": null,
+      "nonce": "local-mode-mwukw0k2",
+      "body": {
+        "text": "imposter",
+        "reply_to": 101
+      }
+    },
+    {
+      "id": 103,
+      "at": "2026-11-24T10:55:24.725584+00:00",
+      "actor": "admin",
+      "kind": "message",
+      "card_id": "smoke-card-local-mode-mwukw0k2",
+      "to_actor": null,
+      "nonce": "local-mode-mwukw0k2",
+      "body": {
+        "text": "yes it works",
+        "reply_to": 101
+      }
+    },
+    {
+      "id": 104,
+      "at": "2026-11-24T10:55:26.734172+00:00",
+      "actor": "claude-session",
+      "kind": "report_run",
+      "card_id": "smoke-card-local-mode-mwukw8ii",
+      "to_actor": null,
+      "nonce": "local-mode-mwukw8ii",
+      "body": {
+        "status": "smoke"
+      }
+    },
+    {
+      "id": 105,
+      "at": "2026-11-24T10:55:26.802261+00:00",
+      "actor": "claude-session",
+      "kind": "message",
+      "card_id": "smoke-card-local-mode-mwukw8ii",
+      "to_actor": null,
+      "nonce": "local-mode-mwukw8ii",
+      "body": {
+        "text": "hello"
+      }
+    },
+    {
+      "id": 106,
+      "at": "2026-11-24T10:55:26.876849+00:00",
+      "actor": "claude-session",
+      "kind": "question",
+      "card_id": "smoke-card-local-mode-mwukw8ii",
+      "to_actor": "admin",
+      "nonce": "local-mode-mwukw8ii",
+      "body": {
+        "context": "smoke",
+        "question": "is this working?"
+      }
+    },
+    {
+      "id": 107,
+      "at": "2026-11-24T10:55:29.269315+00:00",
+      "actor": "grok-developer",
+      "kind": "message",
+      "card_id": "smoke-card-local-mode-mwukw8ii",
+      "to_actor": null,
+      "nonce": "local-mode-mwukw8ii",
+      "body": {
+        "text": "imposter",
+        "reply_to": 106
+      }
+    },
+    {
+      "id": 108,
+      "at": "2026-11-24T10:55:34.971671+00:00",
+      "actor": "admin",
+      "kind": "message",
+      "card_id": "smoke-card-local-mode-mwukw8ii",
+      "to_actor": null,
+      "nonce": "local-mode-mwukw8ii",
+      "body": {
+        "text": "yes it works",
+        "reply_to": 106
+      }
+    },
+    {
+      "id": 109,
+      "at": "2026-11-24T10:55:36.547631+00:00",
+      "actor": "claude-session",
+      "kind": "report_run",
+      "card_id": "smoke-card-local-mode-mwukwg39",
+      "to_actor": null,
+      "nonce": "local-mode-mwukwg39",
+      "body": {
+        "status": "smoke"
+      }
+    },
+    {
+      "id": 110,
+      "at": "2026-11-24T10:55:36.610583+00:00",
+      "actor": "claude-session",
+      "kind": "message",
+      "card_id": "smoke-card-local-mode-mwukwg39",
+      "to_actor": null,
+      "nonce": "local-mode-mwukwg39",
+      "body": {
+        "text": "hello"
+      }
+    },
+    {
+      "id": 111,
+      "at": "2026-11-24T10:55:36.673954+00:00",
+      "actor": "claude-session",
+      "kind": "question",
+      "card_id": "smoke-card-local-mode-mwukwg39",
+      "to_actor": "admin",
+      "nonce": "local-mode-mwukwg39",
+      "body": {
+        "context": "smoke",
+        "question": "is this working?"
+      }
+    },
+    {
+      "id": 112,
+      "at": "2026-11-24T10:55:38.984452+00:00",
+      "actor": "grok-developer",
+      "kind": "message",
+      "card_id": "smoke-card-local-mode-mwukwg39",
+      "to_actor": null,
+      "nonce": "local-mode-mwukwg39",
+      "body": {
+        "text": "imposter",
+        "reply_to": 111
+      }
+    },
+    {
+      "id": 113,
+      "at": "2026-11-24T10:55:44.410449+00:00",
+      "actor": "admin",
+      "kind": "message",
+      "card_id": "smoke-card-local-mode-mwukwg39",
+      "to_actor": null,
+      "nonce": "local-mode-mwukwg39",
+      "body": {
+        "text": "yes it works",
+        "reply_to": 111
+      }
+    },
+    {
+      "id": 114,
+      "at": "2026-11-24T10:55:56.358261+00:00",
+      "actor": "claude-session",
+      "kind": "report_run",
+      "card_id": "smoke-card-local-mode-mwukwv3d",
+      "to_actor": null,
+      "nonce": "local-mode-mwukwv3d",
+      "body": {
+        "status": "smoke"
+      }
+    },
+    {
+      "id": 115,
+      "at": "2026-11-24T10:55:56.52258+00:00",
+      "actor": "claude-session",
+      "kind": "message",
+      "card_id": "smoke-card-local-mode-mwukwv3d",
+      "to_actor": null,
+      "nonce": "local-mode-mwukwv3d",
+      "body": {
+        "text": "hello"
+      }
+    },
+    {
+      "id": 116,
+      "at": "2026-11-24T10:55:56.656827+00:00",
+      "actor": "claude-session",
+      "kind": "question",
+      "card_id": "smoke-card-local-mode-mwukwv3d",
+      "to_actor": "admin",
+      "nonce": "local-mode-mwukwv3d",
+      "body": {
+        "context": "smoke",
+        "question": "is this working?"
+      }
+    },
+    {
+      "id": 117,
+      "at": "2026-11-24T10:55:59.229931+00:00",
+      "actor": "grok-developer",
+      "kind": "message",
+      "card_id": "smoke-card-local-mode-mwukwv3d",
+      "to_actor": null,
+      "nonce": "local-mode-mwukwv3d",
+      "body": {
+        "text": "imposter",
+        "reply_to": 116
+      }
+    },
+    {
+      "id": 118,
+      "at": "2026-11-24T10:56:04.591458+00:00",
+      "actor": "admin",
+      "kind": "message",
+      "card_id": "smoke-card-local-mode-mwukwv3d",
+      "to_actor": null,
+      "nonce": "local-mode-mwukwv3d",
+      "body": {
+        "text": "yes it works",
+        "reply_to": 116
+      }
+    },
+    {
+      "id": 119,
+      "at": "2026-11-24T10:56:06.532251+00:00",
+      "actor": "claude-session",
+      "kind": "report_run",
+      "card_id": "smoke-card-local-mode-mwukx391",
+      "to_actor": null,
+      "nonce": "local-mode-mwukx391",
+      "body": {
+        "status": "smoke"
+      }
+    },
+    {
+      "id": 120,
+      "at": "2026-11-24T10:56:06.58874+00:00",
+      "actor": "claude-session",
+      "kind": "message",
+      "card_id": "smoke-card-local-mode-mwukx391",
+      "to_actor": null,
+      "nonce": "local-mode-mwukx391",
+      "body": {
+        "text": "hello"
+      }
+    },
+    {
+      "id": 121,
+      "at": "2026-11-24T10:56:06.643536+00:00",
+      "actor": "claude-session",
+      "kind": "question",
+      "card_id": "smoke-card-local-mode-mwukx391",
+      "to_actor": "admin",
+      "nonce": "local-mode-mwukx391",
+      "body": {
+        "context": "smoke",
+        "question": "is this working?"
+      }
+    },
+    {
+      "id": 122,
+      "at": "2026-11-24T10:56:09.033597+00:00",
+      "actor": "grok-developer",
+      "kind": "message",
+      "card_id": "smoke-card-local-mode-mwukx391",
+      "to_actor": null,
+      "nonce": "local-mode-mwukx391",
+      "body": {
+        "text": "imposter",
+        "reply_to": 121
+      }
+    },
+    {
+      "id": 123,
+      "at": "2026-11-24T10:56:14.824629+00:00",
+      "actor": "admin",
+      "kind": "message",
+      "card_id": "smoke-card-local-mode-mwukx391",
+      "to_actor": null,
+      "nonce": "local-mode-mwukx391",
+      "body": {
+        "text": "yes it works",
+        "reply_to": 121
+      }
+    },
+    {
+      "id": 124,
+      "at": "2026-11-24T10:56:26.894761+00:00",
+      "actor": "claude-session",
+      "kind": "report_run",
+      "card_id": "smoke-card-local-mode-mwukxitg",
+      "to_actor": null,
+      "nonce": "local-mode-mwukxitg",
+      "body": {
+        "status": "smoke"
+      }
+    },
+    {
+      "id": 125,
+      "at": "2026-11-24T10:56:26.973781+00:00",
+      "actor": "claude-session",
+      "kind": "message",
+      "card_id": "smoke-card-local-mode-mwukxitg",
+      "to_actor": null,
+      "nonce": "local-mode-mwukxitg",
+      "body": {
+        "text": "hello"
+      }
+    },
+    {
+      "id": 126,
+      "at": "2026-11-24T10:56:27.032869+00:00",
+      "actor": "claude-session",
+      "kind": "question",
+      "card_id": "smoke-card-local-mode-mwukxitg",
+      "to_actor": "admin",
+      "nonce": "local-mode-mwukxitg",
+      "body": {
+        "context": "smoke",
+        "question": "is this working?"
+      }
+    },
+    {
+      "id": 127,
+      "at": "2026-11-24T10:56:29.366984+00:00",
+      "actor": "grok-developer",
+      "kind": "message",
+      "card_id": "smoke-card-local-mode-mwukxitg",
+      "to_actor": null,
+      "nonce": "local-mode-mwukxitg",
+      "body": {
+        "text": "imposter",
+        "reply_to": 126
+      }
+    },
+    {
+      "id": 128,
+      "at": "2026-11-24T10:56:35.14776+00:00",
+      "actor": "admin",
+      "kind": "message",
+      "card_id": "smoke-card-local-mode-mwukxitg",
+      "to_actor": null,
+      "nonce": "local-mode-mwukxitg",
+      "body": {
+        "text": "yes it works",
+        "reply_to": 126
+      }
+    }
+  ]
+}

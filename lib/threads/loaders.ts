@@ -1,0 +1,70 @@
+import 'server-only'
+import { unstable_rethrow } from 'next/navigation'
+import { cache } from 'react'
+import { requireUser } from '@/lib/auth/dal'
+import { getDb } from '@/lib/db/client'
+import { describeDbError, secretsFromUrl } from '@/lib/db/connection'
+import { peekDatabaseUrl } from '@/lib/env'
+import { cardStamp, countDecisionsToPick, listAddressees, listOpenDecisions, loadThread } from './data'
+
+// Page loaders: check the signed-in user first, then call the data function.
+// Cached for one request, so a page and what it renders share one set of queries.
+
+/**
+ * The latest page of a card's thread, or the page before entry `before` (a plain digit string from the address, already
+ * parsed by the page with `parseBefore`; undefined for the latest).
+ */
+export const loadThreadPage = cache(async (slug: string, number: unknown, before: unknown) => {
+  const user = await requireUser()
+  return loadThread(getDb(), user, slug, number, before === undefined ? {} : { before })
+})
+
+/** Who a question on this project can be addressed to (the writing box's list). */
+export const loadAddressees = cache(async (slug: string) => {
+  const user = await requireUser()
+  return listAddressees(getDb(), user, slug)
+})
+
+/**
+ * One entry of a card's thread by its number, or null when there is none. Used only to check the fact an address claims
+ * (`?done=answered&entry=5`): the page states what this read finds, never what the address says.
+ */
+export const loadThreadEntry = cache(async (slug: string, number: unknown, entry: number) => {
+  const user = await requireUser()
+  const read = await loadThread(getDb(), user, slug, number, { before: entry + 1, limit: 1 })
+  if (!read.ok) return null
+  const found = read.value.entries[0]
+  return found?.number === entry ? found : null
+})
+
+/** The stamp of one card (what the open card page polls): whether it changed since it was drawn. */
+export const loadCardStamp = cache(async (slug: string, number: unknown) => {
+  const user = await requireUser()
+  return cardStamp(getDb(), user, slug, number)
+})
+
+/** The open Decisions of every project the user can see, oldest first (the Decisions page). */
+export const loadOpenDecisions = cache(async () => {
+  const user = await requireUser()
+  return listOpenDecisions(getDb(), user)
+})
+
+/** How many open Decisions the user can pick, for the header: one indexed count per page render. */
+export const loadDecisionCount = cache(async () => {
+  const user = await requireUser()
+  return countDecisionsToPick(getDb(), user)
+})
+
+/**
+ * For the shell's header. If the count cannot be read the header still renders (without a count) and the page below shows its
+ * own error, like the project list. A sign-in redirect is never swallowed.
+ */
+export async function loadDecisionCountOrZero(): Promise<number> {
+  try {
+    return await loadDecisionCount()
+  } catch (error) {
+    unstable_rethrow(error)
+    console.error(`decision count failed: ${describeDbError(error, secretsFromUrl(peekDatabaseUrl()))}`)
+    return 0
+  }
+}

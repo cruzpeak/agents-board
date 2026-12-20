@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "agents-office": {
+      "type": "http",
+      "url": "https://agents-office-spike.vercel.app/api/mcp",
+      "headers": {
+        "Authorization": "Bearer ${AGENTS_OFFICE_TOKEN}"
+      },
+      "timeout": 280000
+    }
+  }
+}

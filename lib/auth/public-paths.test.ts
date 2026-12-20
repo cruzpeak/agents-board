@@ -1,0 +1,45 @@
+import { describe, expect, it } from 'vitest'
+import { isPublicPath } from './public-paths'
+
+describe('isPublicPath', () => {
+  it('lets the sign-in, no-access and health paths through', () => {
+    for (const p of ['/sign-in', '/sign-in/', '/no-access', '/api/health']) expect(isPublicPath(p)).toBe(true)
+  })
+
+  it('lets the agent API through: /api/v1/ and a path after it, and exactly /api/mcp', () => {
+    for (const p of ['/api/v1/me', '/api/v1/cards/12', '/api/v1/projects/a/cards', '/api/mcp']) expect(isPublicPath(p), p).toBe(true)
+  })
+
+  it('protects everything else, including look-alikes', () => {
+    for (const p of ['/', '/projects', '/sign-in-evil', '/sign-in/x', '/api/health/x', '/api', '/no-access/x', '/x/sign-in', '/api/web/cards/a/1/stamp']) {
+      expect(isPublicPath(p)).toBe(false)
+    }
+  })
+
+  it('protects look-alikes and tricks of the agent API paths (case-sensitive, no empty, dot or encoded segment)', () => {
+    for (const p of [
+      '/api/v1',
+      '/api/v1/',
+      '/api/v1x',
+      '/api/v1x/me',
+      '/api/v2/me',
+      '/xapi/v1/me',
+      '/api/mcp/',
+      '/api/mcp/x',
+      '/api/mcpx',
+      '/API/v1/me',
+      '/api/V1/me',
+      '/api/MCP',
+      '/api/v1//me',
+      '/api/v1/./me',
+      '/api/v1/../projects',
+      '/api/v1/me/..',
+      '/api/v1/%2e%2e/projects',
+      '/api/v1/me%2f..%2fx',
+      '/api/v1/me/',
+      '/api/healthz',
+    ]) {
+      expect(isPublicPath(p), p).toBe(false)
+    }
+  })
+})

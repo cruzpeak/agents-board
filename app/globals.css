@@ -1,0 +1,2376 @@
+@layer ui-sdk;
+
+@import "tailwindcss";
+@source not "../.agents";
+@source not "../.claude";
+@source not "../docs";
+@source not "../spike";
+@import "@ui-sdk/core/web.css" layer(components);
+
+/*
+ * Design tokens. The idea and the rules for using them are in DESIGN.md.
+ *
+ * Layer 1, the palette: plain custom properties on :root. Light values first, dark values
+ * under prefers-color-scheme. tests/contrast.test.ts reads these two blocks, so keep one
+ * declaration per line and use six-digit hex values.
+ * Layer 2, @theme inline: gives Tailwind its utilities (bg-surface, text-ink-muted, ...) pointing
+ * at layer 1, so one set of utilities follows the theme.
+ * Layer 3, the --ui-* block: points UI SDK's stylesheet at the same palette.
+ * Components use the utilities or the ao-* component classes below, never a raw colour.
+ *
+ * Depth runs the same way in both themes, from furthest to nearest:
+ * sunken (a well), canvas (the page), surface (a sheet), raised (something that floats).
+ */
+:root {
+  /* depth */
+  --sunken: #e6e9ef;
+  --canvas: #f3f4f7;
+  --surface: #ffffff;
+  --raised: #ffffff;
+  /* text */
+  --ink: #12151c;
+  --ink-muted: #4a5365;
+  /* lines: --line separates (decoration), --line-strong outlines anything that carries meaning */
+  --line: #d3d8e1;
+  --line-strong: #7b8597;
+  /* the one brand colour: actions, selection, focus, the current place, links */
+  --accent: #2f3fd0;
+  --accent-ink: #ffffff;
+  --accent-soft: #e4e7fb;
+  --accent-soft-ink: #2230a8;
+  /* who: people and agents. Neither is the accent. */
+  --person: #a3237a;
+  --person-soft: #f8e4f1;
+  --agent: #0b6b63;
+  --agent-soft: #dcf1ee;
+  /* feedback */
+  --danger: #b3261e;
+  --danger-soft: #fbe9e7;
+  --success: #19692f;
+  --success-soft: #e2f3e6;
+  --warn: #86500a;
+  --warn-soft: #faefd9;
+  /* work status */
+  --progress: #0a6a8f;
+  --progress-soft: #dcf0f7;
+  --review: #6a3db8;
+  --review-soft: #ebe3fa;
+  --info: #3d5a80;
+  --info-soft: #e3e9f2;
+  /* hover fill: a tint of the text colour, so it works on every depth (a fixed colour would turn black in dark) */
+  --hover: color-mix(in srgb, var(--ink) 7%, var(--surface));
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --sunken: #080a0e;
+    --canvas: #0e1117;
+    --surface: #171c25;
+    --raised: #222937;
+    --ink: #e9ecf2;
+    --ink-muted: #9ba5b7;
+    --line: #2a313d;
+    --line-strong: #6d788b;
+    --accent: #a0abff;
+    --accent-ink: #0a0f33;
+    --accent-soft: #232b58;
+    --accent-soft-ink: #c2c9ff;
+    --person: #f08fd0;
+    --person-soft: #3a1630;
+    --agent: #5fd6c7;
+    --agent-soft: #12312e;
+    --danger: #ff9187;
+    --danger-soft: #3b1b19;
+    --success: #74d68f;
+    --success-soft: #153120;
+    --warn: #f0b960;
+    --warn-soft: #36270d;
+    --progress: #6cc7ee;
+    --progress-soft: #0f2d3b;
+    --review: #c4a8ff;
+    --review-soft: #2a1f4d;
+    --info: #9db8dc;
+    --info-soft: #1c2738;
+    color-scheme: dark;
+  }
+}
+
+@theme inline {
+  --color-sunken: var(--sunken);
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-raised: var(--raised);
+  --color-ink: var(--ink);
+  --color-ink-muted: var(--ink-muted);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-soft-ink: var(--accent-soft-ink);
+  --color-person: var(--person);
+  --color-person-soft: var(--person-soft);
+  --color-agent: var(--agent);
+  --color-agent-soft: var(--agent-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-progress: var(--progress);
+  --color-progress-soft: var(--progress-soft);
+  --color-review: var(--review);
+  --color-review-soft: var(--review-soft);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+
+  /* System fonts only: nothing is downloaded. */
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+
+  /* Small text for meta, timestamps and counts. */
+  --text-meta: 0.75rem;
+  --text-meta--line-height: 1.125rem;
+
+  /* Radius: controls, then surfaces, then pills. */
+  --radius-control: 0.4375rem;
+  --radius-surface: 0.75rem;
+  --radius-pill: 999px;
+
+  /* Elevation: flat by default. Only things that float get a shadow, and in dark also a lighter fill. */
+  --shadow-float: 0 1px 2px rgb(10 14 24 / 0.1), 0 12px 28px -10px rgb(10 14 24 / 0.28);
+}
+
+/* UI SDK's own tokens, pointed at the palette. */
+:root {
+  --ui-background: var(--surface);
+  --ui-foreground: var(--ink);
+  --ui-muted: var(--hover);
+  --ui-muted-foreground: var(--ink-muted);
+  --ui-border: var(--line);
+  --ui-input: var(--line-strong);
+  --ui-primary: var(--accent);
+  --ui-primary-foreground: var(--accent-ink);
+  --ui-destructive: var(--danger);
+  --ui-ring: var(--accent);
+  --ui-ring-border: var(--accent);
+  --ui-overlay: color-mix(in srgb, var(--canvas) 75%, transparent);
+  --ui-shadow: var(--shadow-float);
+  --ui-radius: var(--radius-control);
+  --ui-spacing: 0.25rem;
+  --ui-font-size: 0.9375rem;
+  --ui-line-height: 1.5;
+  --ui-font-sans: var(--font-sans);
+  --ui-font-mono: var(--font-mono);
+}
+
+@layer base {
+  html {
+    background: var(--canvas);
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    min-height: 100dvh;
+    background: var(--canvas);
+    color: var(--ink);
+    font-size: 0.9375rem;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+  }
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+    letter-spacing: -0.012em;
+  }
+  ::selection {
+    background: var(--accent-soft);
+    color: var(--accent-soft-ink);
+  }
+}
+
+/*
+ * Everything below sits in the components layer, above UI SDK's sublayer and below Tailwind
+ * utilities, so a utility class on an element can still adjust it. This depends on UI SDK's
+ * stylesheet being imported into a nested layer (components.ui-sdk): e2e/design.spec.ts fails
+ * if that stops being true.
+ * Our own class names carry the ao- prefix (DESIGN.md).
+ */
+@layer components {
+  /* Focus: one ring everywhere, offset so it never touches the control's own border. */
+  :where(a, summary, button, input, select, textarea, [data-slot], [tabindex]):focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  :is(a, summary):focus-visible {
+    border-radius: 0.25rem;
+  }
+  /* Programmatic focus on an answer (tabindex=-1) is not a keyboard stop, so no ring there. */
+  [tabindex="-1"]:focus:not(:focus-visible) {
+    outline: none;
+  }
+
+  a {
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.2em;
+  }
+
+  /* Handles and slugs: a chip that reads on every background it can sit on (a tint of the text colour). */
+  code {
+    background: color-mix(in srgb, var(--ink) 9%, transparent);
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    padding-inline: 0.3em;
+    border-radius: 0.25rem;
+  }
+
+  /* Controls from UI SDK */
+  [data-slot="button"],
+  [data-slot="menu-trigger"] {
+    font-weight: 560;
+    letter-spacing: -0.003em;
+    text-decoration: none;
+    transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+  }
+  [data-slot="button"]:active:not([data-disabled]) {
+    transform: translateY(0.5px);
+  }
+  [data-slot="button"][data-disabled],
+  [data-slot="button"]:disabled {
+    opacity: 0.55;
+    cursor: progress;
+  }
+  /* A destructive confirmation: UI SDK's tinted variant with a full-strength border. */
+  [data-slot="button"][data-variant="destructive"] {
+    border-color: var(--danger);
+  }
+  [data-slot="input"],
+  [data-slot="textarea"] {
+    background: var(--surface);
+    transition: border-color 120ms ease;
+  }
+  [data-slot="input"]:hover:not([data-disabled]),
+  [data-slot="textarea"]:hover:not([data-disabled]) {
+    border-color: var(--ink-muted);
+  }
+  [data-slot="input"]:focus-visible,
+  [data-slot="textarea"]:focus-visible {
+    border-color: var(--accent);
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+  /* Pending: a field turns read-only while its form submits, and reads as a well. */
+  [data-slot="input"][readonly],
+  [data-slot="textarea"][readonly] {
+    background: var(--sunken);
+    cursor: progress;
+  }
+  /* The password field is a wrapper around its input: the ring goes on the wrapper. */
+  [data-slot="password-input"]:focus-within {
+    border-color: var(--accent);
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+  [data-slot="password-input-control"]:focus-visible {
+    outline: none;
+  }
+  /* Invalid: a danger border, and a danger focus ring instead of a red border inside a blue one. */
+  [data-slot="input"][data-invalid],
+  [data-slot="textarea"][data-invalid],
+  [data-slot="field"][data-invalid] [data-slot="password-input"] {
+    border-color: var(--danger);
+    box-shadow: inset 0 0 0 1px var(--danger);
+  }
+  [data-slot="input"][data-invalid]:focus-visible,
+  [data-slot="textarea"][data-invalid]:focus-visible,
+  [data-slot="field"][data-invalid] [data-slot="password-input"]:focus-within {
+    border-color: var(--danger);
+    outline-color: var(--danger);
+  }
+  [data-slot="field-label"] {
+    font-size: 0.8125rem;
+    font-weight: 600;
+  }
+  [data-slot="field-description"] {
+    font-size: 0.8125rem;
+  }
+  [data-slot="field-error"] {
+    display: flex;
+    gap: 0.375rem;
+    align-items: baseline;
+    font-size: 0.8125rem;
+    font-weight: 560;
+    --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 1 .9 14h14.2zm-.9 5h1.8v4H7.1zm0 5h1.8v1.8H7.1z' fill-rule='evenodd'/%3E%3C/svg%3E");
+  }
+  [data-slot="field-error"]::before,
+  .ao-callout::before {
+    content: "";
+    flex: none;
+    width: 0.9em;
+    height: 0.9em;
+    translate: 0 0.12em;
+    background: currentColor;
+    mask: var(--glyph) center / contain no-repeat;
+    -webkit-mask: var(--glyph) center / contain no-repeat;
+  }
+
+  /* Menu (project switcher): a raised sheet, so in dark it is lighter than the page, not only shadowed. */
+  [data-slot="menu-content"] {
+    border-color: var(--line-strong);
+    border-radius: var(--radius-surface);
+    background: var(--raised);
+    padding: 0.25rem;
+  }
+  [data-slot="menu-item"] {
+    min-height: 2.25rem;
+    border-radius: var(--radius-control);
+    /* room for the "current" bar, so marking an item does not move its text */
+    border-inline-start: 3px solid transparent;
+    text-decoration: none;
+  }
+  /* The highlighted item (UI SDK: keyboard focus or pointer) gets the fill and, when focused, the one focus ring. */
+  [data-slot="menu-item"][data-highlighted] {
+    background: var(--accent-soft);
+    color: var(--accent-soft-ink);
+  }
+  [data-slot="menu-item"]:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 0;
+  }
+  /* The current project: a 3px accent bar at the inline start and heavier text, never an outline, so it cannot be mistaken for focus. */
+  [data-slot="menu-item"][aria-current="page"] {
+    border-inline-start-color: var(--accent);
+    font-weight: 650;
+  }
+  [data-slot="menu-trigger"][data-popup-open],
+  [data-slot="menu-trigger"][aria-expanded="true"] {
+    background: var(--hover);
+  }
+
+  /* A sheet. */
+  .ao-surface {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-surface);
+  }
+
+  /* A member of a project. A disabled one is a well: darker than the page, strong dashed edge, muted name and glyph. */
+  .ao-member[data-disabled="true"] {
+    background: var(--sunken);
+    border: 1.5px dashed var(--line-strong);
+  }
+  .ao-member[data-disabled="true"] h3 {
+    color: var(--ink-muted);
+  }
+  /* The mark of a disabled member: no fill, a dashed strong edge and muted letters (half strength would fail contrast).
+     Four classes of weight so it beats the agent colours of the mark, whatever the order. */
+  .ao-member[data-disabled="true"] .ao-actor.ao-actor-lg {
+    background: transparent;
+    border-style: dashed;
+    border-color: var(--line-strong);
+    color: var(--ink-muted);
+  }
+
+  /* The members list. Below 48rem each row is a wrapping line: mark, name with handle and kind, then the roles on their own
+     line, then the quiet controls on one line. From 48rem the list is one grid and each row a subgrid, so every row has the same
+     columns (mark, name, roles, Change roles, Tokens, Disable) and the roles start at the same x on every row; an opened panel, an
+     answer and the Enable form span the whole row below and move nothing in it. The three control columns are sized by their widest
+     content, empty on rows with fewer controls, and absent in the read-only list (no data-controls). */
+  .ao-members {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .ao-member {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.125rem 0.75rem;
+    min-width: 0;
+  }
+  .ao-member-id {
+    flex: 1 1 10rem;
+    min-width: 0;
+  }
+  /* The name's box is as wide as its text, so a right-to-left name sits next to the mark; dir="auto" still shapes it. */
+  .ao-member-id > h3 {
+    width: fit-content;
+    max-width: 100%;
+    /* Wrap at spaces and hyphens first; a word is broken inside only when it is wider than the column itself. */
+    overflow-wrap: break-word;
+  }
+  .ao-member-roles {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+  /* An opened panel, an answer, the Enable form and a token's reveal box take the whole row. */
+  .ao-member > .ao-quiet-panel[open],
+  .ao-member > p[role],
+  .ao-member > .ao-token-reveal,
+  .ao-member-enable {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+  .ao-member-enable {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 0.75rem;
+  }
+  .ao-member-enable > p {
+    margin: 0;
+    font-size: 0.875rem;
+    color: var(--ink-muted);
+  }
+
+  /* An agent's tokens (the Tokens panel on the members page): a compact list, then the one-time reveal box. */
+  .ao-tokens {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .ao-tokens > li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 0.75rem;
+    min-width: 0;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-control);
+    background: var(--canvas);
+  }
+  .ao-token-main {
+    display: flex;
+    flex: 1 1 12rem;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 0.5rem;
+    min-width: 0;
+  }
+  .ao-token-label {
+    font-weight: 600;
+  }
+  .ao-token-when {
+    display: flex;
+    flex: 1 1 14rem;
+    flex-wrap: wrap;
+    gap: 0 0.75rem;
+    min-width: 0;
+    margin: 0;
+    color: var(--ink-muted);
+    font-size: var(--text-meta);
+    line-height: var(--text-meta--line-height);
+    font-variant-numeric: tabular-nums;
+  }
+  /* The new token, shown once. A canvas box with a strong edge, like a handoff; the token wraps anywhere, so it never widens the page. */
+  .ao-token-reveal {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    box-sizing: border-box;
+    min-width: 0;
+    max-width: 42rem;
+    padding: 1rem;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-surface);
+    background: var(--canvas);
+  }
+  .ao-secret {
+    display: block;
+    padding: 0.5rem 0.75rem;
+    border-radius: var(--radius-control);
+    font-size: 1rem;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+    word-break: break-all;
+    user-select: all;
+  }
+  .ao-token-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 0.75rem;
+  }
+  .ao-token-actions > p {
+    margin: 0;
+  }
+  @media (min-width: 48rem) {
+    .ao-members {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr);
+      gap: 0.5rem 0.75rem;
+    }
+    .ao-members[data-controls] {
+      grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr) auto auto auto;
+    }
+    /* Tablet: the name and the roles share what is left evenly. From 64rem the roles get more, so nine roles take two lines. */
+    @media (min-width: 64rem) {
+      .ao-members {
+        grid-template-columns: auto minmax(0, 2fr) minmax(0, 3fr);
+      }
+      .ao-members[data-controls] {
+        grid-template-columns: auto minmax(0, 2fr) minmax(0, 3fr) auto auto auto;
+      }
+    }
+    .ao-members > .ao-member {
+      display: grid;
+      grid-template-columns: subgrid;
+      grid-column: 1 / -1;
+      row-gap: 0.25rem;
+    }
+    .ao-member-id {
+      flex: none;
+    }
+    .ao-member-roles {
+      flex: none;
+    }
+    /* Closed, each control keeps its own column in the first row; opened, it takes the row below. */
+    .ao-member > .ao-quiet-panel:nth-of-type(1) {
+      grid-column: 4;
+      grid-row: 1;
+    }
+    .ao-member > .ao-quiet-panel:nth-of-type(2) {
+      grid-column: 5;
+      grid-row: 1;
+    }
+    .ao-member > .ao-quiet-panel:nth-of-type(3) {
+      grid-column: 6;
+      grid-row: 1;
+    }
+    .ao-member > .ao-quiet-panel[open],
+    .ao-member > p[role],
+    .ao-member > .ao-token-reveal,
+    .ao-member-enable {
+      flex: none;
+      grid-column: 1 / -1;
+      grid-row: auto;
+    }
+  }
+
+  /* Answers to a form: one shape, three tones. The icon is drawn by CSS, so the text is the only text. */
+  .ao-callout {
+    display: flex;
+    gap: 0.5rem;
+    align-items: baseline;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid currentColor;
+    border-radius: var(--radius-control);
+    font-size: 0.875rem;
+    font-weight: 540;
+  }
+  .ao-callout-danger {
+    --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 1 .9 14h14.2zm-.9 5h1.8v4H7.1zm0 5h1.8v1.8H7.1z' fill-rule='evenodd'/%3E%3C/svg%3E");
+    background: var(--danger-soft);
+    color: var(--danger);
+  }
+  .ao-callout-success {
+    --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1m3.2 4.6 1.1 1.1-5 5-2.9-2.9 1.1-1.1 1.8 1.8z' fill-rule='evenodd'/%3E%3C/svg%3E");
+    background: var(--success-soft);
+    color: var(--success);
+  }
+  .ao-callout-info {
+    --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1M7.1 4.2h1.8v1.8H7.1zm0 3h1.8v4.6H7.1z' fill-rule='evenodd'/%3E%3C/svg%3E");
+    background: var(--info-soft);
+    color: var(--info);
+  }
+  .ao-callout[tabindex="-1"]:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
+  }
+
+  /* Small labels. The text sits in a real border, so forced colours keep it. */
+  .ao-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 0 0.5rem;
+    border: 1px solid currentColor;
+    border-radius: var(--radius-pill);
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.5rem;
+    vertical-align: 0.1em;
+  }
+  .ao-badge-warn {
+    background: var(--warn-soft);
+    color: var(--warn);
+  }
+
+  /* Native checkbox, drawn by us so it matches in both themes. Still a real checkbox. */
+  .ao-check {
+    appearance: none;
+    flex: none;
+    width: 1.125rem;
+    height: 1.125rem;
+    margin: 0;
+    border: 1.5px solid var(--line-strong);
+    border-radius: 0.3125rem;
+    background: var(--surface);
+    display: inline-grid;
+    place-content: center;
+    cursor: pointer;
+  }
+  .ao-check::after {
+    content: "";
+    width: 0.75rem;
+    height: 0.75rem;
+    background: var(--accent-ink);
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / contain no-repeat;
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / contain no-repeat;
+    transform: scale(0);
+    transition: transform 100ms ease;
+  }
+  .ao-check:checked {
+    border-color: var(--accent);
+    background: var(--accent);
+  }
+  .ao-check:checked::after {
+    transform: scale(1);
+  }
+  .ao-check[aria-invalid="true"] {
+    border-color: var(--danger);
+    box-shadow: 0 0 0 1px var(--danger);
+  }
+  /* A role is a chip: the whole label is the target, and the checked chip is filled. */
+  .ao-role-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: 0;
+    min-height: 2.25rem;
+    padding: 0 0.75rem 0 0.5rem;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-pill);
+    background: var(--surface);
+    cursor: pointer;
+    transition: background-color 120ms ease, border-color 120ms ease;
+  }
+  .ao-role-chip:hover {
+    background: var(--hover);
+  }
+  .ao-role-chip:has(:checked) {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    color: var(--accent-soft-ink);
+    font-weight: 560;
+  }
+  .ao-role-chip:has(:checked):hover {
+    background: color-mix(in srgb, var(--accent-soft) 82%, var(--accent));
+  }
+  .ao-role-chip:has(:focus-visible) {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .ao-role-chip .ao-check:focus-visible {
+    outline: none;
+  }
+  .ao-role-chip:has([aria-invalid="true"]):has(:focus-visible) {
+    outline-color: var(--danger);
+  }
+
+  /* Native select. The arrow is two gradients in a token colour. */
+  .ao-select {
+    appearance: none;
+    width: 100%;
+    max-width: 100%;
+    min-height: 2rem;
+    height: 2rem;
+    padding: 0 2rem 0 0.625rem;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-control);
+    background-color: var(--surface);
+    background-image: linear-gradient(45deg, transparent 50%, var(--ink-muted) 50%), linear-gradient(135deg, var(--ink-muted) 50%, transparent 50%);
+    background-position: calc(100% - 1.05rem) 55%, calc(100% - 0.75rem) 55%;
+    background-size: 0.3rem 0.3rem, 0.3rem 0.3rem;
+    background-repeat: no-repeat;
+    color: var(--ink);
+    font: inherit;
+    font-size: 0.9375rem;
+    cursor: pointer;
+  }
+  .ao-select:hover {
+    border-color: var(--ink-muted);
+  }
+  .ao-select:focus-visible {
+    border-color: var(--accent);
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+
+  /* Pending: while a form submits its fields are read-only, and its chips and select (which ignore clicks then) read as wells too. */
+  form:has([data-slot="button"]:disabled, [data-slot="button"][data-disabled]) :is(.ao-role-chip, .ao-select) {
+    background-color: var(--sunken);
+    cursor: progress;
+  }
+  form:has([data-slot="button"]:disabled, [data-slot="button"][data-disabled]) .ao-role-chip:has(:checked) {
+    background-color: color-mix(in srgb, var(--accent-soft) 60%, var(--sunken));
+  }
+  form:has([data-slot="button"]:disabled, [data-slot="button"][data-disabled]) .ao-check {
+    cursor: progress;
+  }
+
+  /* A native details element as a quiet disclosure row. Edges carry meaning, so they are strong. */
+  .ao-disclosure {
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-control);
+    background: var(--surface);
+  }
+  .ao-disclosure > summary {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 2.25rem;
+    padding: 0 0.75rem;
+    font-weight: 560;
+    cursor: pointer;
+    list-style: none;
+    border-radius: var(--radius-control);
+  }
+  .ao-disclosure > summary::-webkit-details-marker {
+    display: none;
+  }
+  /* The chevron is two borders in the text colour, so it survives forced colours. */
+  .ao-disclosure > summary::before {
+    content: "";
+    flex: none;
+    width: 0.4375rem;
+    height: 0.4375rem;
+    margin-inline: 0.1875rem 0.3125rem;
+    border-right: 2px solid currentColor;
+    border-bottom: 2px solid currentColor;
+    transform: rotate(-45deg);
+    transition: transform 140ms ease;
+  }
+  .ao-disclosure[open] > summary::before {
+    transform: rotate(45deg);
+    translate: 0 -0.0625rem;
+  }
+  .ao-disclosure > summary:hover {
+    background: var(--hover);
+  }
+  .ao-disclosure[open] > summary {
+    border-bottom: 1px solid var(--line);
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+  }
+  .ao-disclosure-body {
+    padding: 0.5rem 0.75rem 0.875rem;
+  }
+
+  /* Tabs of a project. The current one has a thick underline (a real border), heavier text and full-strength ink. */
+  .ao-tab {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.5rem;
+    margin-bottom: -1px;
+    padding: 0 0.125rem;
+    border-bottom: 3px solid transparent;
+    color: var(--ink-muted);
+    font-weight: 500;
+    text-decoration: none;
+  }
+  .ao-tab:hover {
+    color: var(--ink);
+  }
+  .ao-tab[aria-current="page"] {
+    border-bottom-color: var(--accent);
+    color: var(--ink);
+    font-weight: 650;
+  }
+
+  /* The main area is a size container as wide as the viewport, so the board can use all of it (cqw)
+     while the content stays in the 64rem column. Inline-size containment only: it adds no containing block. */
+  .ao-main {
+    container-type: inline-size;
+    width: 100%;
+  }
+
+  /* An invalid native select, as an invalid input. */
+  .ao-select[aria-invalid="true"] {
+    border-color: var(--danger);
+    box-shadow: inset 0 0 0 1px var(--danger);
+  }
+  .ao-select[aria-invalid="true"]:focus-visible {
+    outline-color: var(--danger);
+  }
+
+  /* The board page fills the window. On a page that has a board, the chain from the body down to the board
+     is a column of flex boxes with min-height 0, so the board takes what is left below the page header
+     (whatever its height) and the page itself does not scroll while the board fits. The board has a minimum
+     for a short window or a high zoom; below that the page scrolls instead. :has() is only for the board
+     page: every other page keeps its natural flow. */
+  body:has(.ao-board) {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+  }
+  body:has(.ao-board) .ao-main {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    min-height: 0;
+  }
+  body:has(.ao-board) :is(.ao-page, .ao-project, .ao-board-page) {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  /* The board. A region as wide as the window that scrolls SIDEWAYS only: it breaks out of the 64rem column
+     (margin and width in cqw) and pads itself so the first column lines up with the page content. It is one
+     keyboard stop. Each column scrolls its own cards, under its fixed head (.ao-column-scroll). */
+  .ao-board {
+    /* Positioned, so the screen-reader-only text inside (position: absolute) is clipped with the
+       board and never widens the page. */
+    position: relative;
+    --ao-gutter: 1rem;
+    display: flex;
+    flex: 1 1 0;
+    width: 100cqw;
+    min-height: min(26rem, 80dvh);
+    margin-inline: calc(50% - 50cqw);
+    padding-block: 0 0.5rem;
+    padding-inline: max(var(--ao-gutter), calc((100cqw - 64rem) / 2 + var(--ao-gutter)));
+    scroll-padding-inline: var(--ao-gutter);
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior-x: contain;
+  }
+  @media (min-width: 40rem) {
+    .ao-board {
+      --ao-gutter: 1.5rem;
+    }
+  }
+  .ao-board:focus-visible {
+    outline-offset: -3px;
+  }
+  .ao-board-columns {
+    display: flex;
+    align-items: stretch;
+    flex: none;
+    gap: 0.75rem;
+    width: max-content;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  /* A column is a well (sunken) holding lighter cards. */
+  .ao-column {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    width: 16.5rem;
+    position: relative;
+    min-height: 0;
+    border-radius: var(--radius-surface);
+    background: var(--sunken);
+  }
+  .ao-column-head {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.125rem 0.5rem;
+    padding: 0.625rem 0.75rem 0.5rem;
+    border-top: 3px solid transparent;
+    border-bottom: 1px solid var(--line);
+    border-radius: var(--radius-surface) var(--radius-surface) 0 0;
+    background: var(--sunken);
+  }
+  .ao-column[data-limit="at"] .ao-column-head {
+    border-top-color: var(--warn);
+  }
+  .ao-column[data-limit="over"] .ao-column-head {
+    border-top-color: var(--danger);
+  }
+  .ao-column-title {
+    margin: 0;
+    font-size: 0.9375rem;
+    font-weight: 650;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+  }
+  .ao-column-count {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 0.5rem;
+    margin: 0;
+    color: var(--ink-muted);
+    font-size: 0.75rem;
+    line-height: 1.125rem;
+    font-weight: 600;
+  }
+  /* The column's own scroller, under the head. Padding all round, so a focus ring (2px, offset 2px) is never clipped. */
+  .ao-column-scroll {
+    position: relative;
+    flex: 1 1 0;
+    min-height: 0;
+    overflow-y: auto;
+    border-radius: 0 0 var(--radius-surface) var(--radius-surface);
+  }
+  .ao-column-scroll:focus-visible {
+    outline-offset: -3px;
+  }
+  .ao-column-cards {
+    display: flex;
+    flex-direction: column;
+    gap: 0.375rem;
+    margin: 0;
+    padding: 0.5rem;
+    list-style: none;
+  }
+  .ao-column-empty {
+    margin: 0.5rem;
+    padding: 0.75rem 0.5rem;
+    border: 1.5px dashed var(--line-strong);
+    border-radius: var(--radius-control);
+    color: var(--ink-muted);
+    font-size: 0.8125rem;
+    text-align: center;
+  }
+
+  /* A card: compact, lighter than its column. Blocked has a heavier start edge and the word. */
+  .ao-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    min-width: 0;
+    padding: 0.5rem 0.625rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-control);
+    background: var(--surface);
+  }
+  .ao-card[data-blocked]::before {
+    content: "";
+    position: absolute;
+    inset-block: -1px;
+    inset-inline-start: -1px;
+    width: 4px;
+    border-start-start-radius: var(--radius-control);
+    border-end-start-radius: var(--radius-control);
+    background: var(--warn);
+  }
+  /* The card a create or a move just ended on. */
+  .ao-card[data-target] {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent);
+    background: var(--accent-soft);
+  }
+  .ao-card-meta {
+    display: flex;
+    flex-wrap: wrap;
+    margin: 0;
+    color: var(--ink-muted);
+    font-size: 0.75rem;
+    line-height: 1.125rem;
+  }
+  .ao-card-meta > span + span::before {
+    content: "·" / "";
+    margin-inline: 0.375rem;
+  }
+  .ao-card-number {
+    color: var(--ink);
+    font-family: var(--font-mono);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  .ao-card-meta [data-priority="high"] {
+    color: var(--ink);
+    font-weight: 650;
+  }
+  .ao-card-title {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    margin: 0;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    font-size: 0.875rem;
+    font-weight: 600;
+    line-height: 1.3;
+    letter-spacing: -0.006em;
+  }
+  .ao-card-state {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 0.625rem;
+    margin: 0;
+    font-size: 0.75rem;
+    line-height: 1.125rem;
+  }
+  .ao-column .ao-badge {
+    padding: 0 0.375rem;
+    line-height: 1.0625rem;
+    vertical-align: baseline;
+  }
+  .ao-badge-danger {
+    background: var(--danger-soft);
+    color: var(--danger);
+  }
+  .ao-badge-blocked::before,
+  .ao-badge-limit::before {
+    content: "";
+    flex: none;
+    width: 0.75rem;
+    height: 0.75rem;
+    margin-inline-end: 0.25rem;
+    background: currentColor;
+    mask: var(--glyph) center / contain no-repeat;
+    -webkit-mask: var(--glyph) center / contain no-repeat;
+  }
+  .ao-badge-blocked {
+    --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1M4 7h8v2H4z' fill-rule='evenodd'/%3E%3C/svg%3E");
+  }
+  .ao-badge-limit {
+    --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 1 .9 14h14.2zm-.9 5h1.8v4H7.1zm0 5h1.8v1.8H7.1z' fill-rule='evenodd'/%3E%3C/svg%3E");
+  }
+  /* Checklist progress: a short bar for the eye; the words carry the meaning. */
+  .ao-ready {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    color: var(--ink-muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .ao-ready[data-complete] {
+    color: var(--success);
+    font-weight: 600;
+  }
+  .ao-meter {
+    flex: none;
+    display: block;
+    width: 2.5rem;
+    height: 0.375rem;
+    overflow: hidden;
+    border-radius: var(--radius-pill);
+    background: var(--line);
+  }
+  .ao-meter > span {
+    display: block;
+    height: 100%;
+    background: var(--accent);
+  }
+  .ao-ready[data-complete] .ao-meter > span {
+    background: var(--success);
+  }
+
+  /* The Move control: the quiet disclosure, made compact to sit in a card. */
+  .ao-move {
+    margin-top: 0.125rem;
+  }
+  /* Closed, it is a quiet label with a chevron, so a column of cards is not a column of boxes;
+     the edge (strong, as for every control) shows on hover, when open and in forced colours. */
+  .ao-move:not([open]) {
+    width: fit-content;
+    border-color: transparent;
+    background: transparent;
+  }
+  .ao-move:not([open]):hover {
+    border-color: var(--line-strong);
+  }
+  .ao-move > summary {
+    min-height: 1.75rem;
+    color: var(--ink-muted);
+    font-size: 0.8125rem;
+    font-weight: 400;
+  }
+  /* Closed, the chevron sits on the card's text edge (the edge is transparent and 1px, so pull it out by that). */
+  .ao-move:not([open]) {
+    margin-inline-start: -1px;
+  }
+  .ao-move:not([open]) > summary {
+    padding-inline: 0 0.5rem;
+  }
+  .ao-move:not([open]) > summary::before {
+    margin-inline-start: 0;
+  }
+  .ao-move > summary:hover {
+    color: var(--ink);
+  }
+  .ao-move[open] > summary {
+    color: var(--ink);
+    font-weight: 560;
+  }
+  .ao-move-body {
+    display: flex;
+    flex-direction: column;
+    gap: 0.375rem;
+    padding: 0.5rem 0.625rem 0.625rem;
+  }
+  .ao-move-body .ao-callout {
+    padding: 0.375rem 0.5rem;
+    font-size: 0.8125rem;
+  }
+
+  /* ------------------------------------------------------------------ the card page */
+  .ao-card-title a {
+    color: inherit;
+    text-decoration: none;
+  }
+  .ao-card-title a:hover {
+    text-decoration: underline;
+  }
+
+  .ao-cardpage {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 1.5rem;
+  }
+  .ao-cardpage-head {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+  .ao-cardpage-meta {
+    display: flex;
+    flex-wrap: wrap;
+    color: var(--ink-muted);
+    font-size: 0.875rem;
+  }
+  .ao-cardpage-meta > span + span::before {
+    content: "·" / "";
+    margin-inline: 0.5rem;
+  }
+  .ao-cardpage-meta [data-priority="high"] {
+    color: var(--ink);
+    font-weight: 650;
+  }
+  .ao-cardpage-title {
+    max-width: 42rem;
+    font-size: 1.5rem;
+    font-weight: 600;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+  }
+  .ao-badge-stage {
+    border-color: var(--line-strong);
+    background: var(--surface);
+    color: var(--ink);
+  }
+  .ao-badge-archived {
+    border-color: var(--line-strong);
+    border-style: dashed;
+    background: var(--sunken);
+    color: var(--ink-muted);
+  }
+  .ao-callout-warn {
+    --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 1 .9 14h14.2zm-.9 5h1.8v4H7.1zm0 5h1.8v1.8H7.1z' fill-rule='evenodd'/%3E%3C/svg%3E");
+    background: var(--warn-soft);
+    color: var(--warn);
+  }
+  .ao-cardpage-notices {
+    display: flex;
+    max-width: 42rem;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+
+  /* One column on a phone (status and checklist first, then the card), content with status beside it on a wide screen. */
+  .ao-cardgrid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.5rem;
+  }
+  .ao-cardaside,
+  .ao-cardmain {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 1rem;
+  }
+  .ao-cardmain {
+    gap: 1.5rem;
+  }
+  @media (min-width: 64rem) {
+    .ao-cardgrid {
+      grid-template-columns: minmax(0, 1fr) 16rem;
+      align-items: start;
+    }
+    .ao-cardmain {
+      grid-column: 1;
+      grid-row: 1;
+    }
+    .ao-cardaside {
+      grid-column: 2;
+      grid-row: 1;
+    }
+  }
+  /* The status column stays in view while the thread scrolls, where there is room for it. Taller than the window, it scrolls by itself.
+     `position: sticky` is also what keeps screen-reader-only text inside the scroll area. A reader's column is a keyboard stop (tabindex=0)
+     with the ring drawn inside its edge, like the board's lists. */
+  @media (min-width: 64rem) and (min-height: 40rem) {
+    .ao-cardaside {
+      position: sticky;
+      top: 1rem;
+      max-height: calc(100dvh - 2rem);
+      overflow-y: auto;
+      overscroll-behavior: contain;
+    }
+    .ao-cardaside:focus-visible {
+      outline-offset: -3px;
+    }
+  }
+
+  .ao-cardtexts {
+    display: flex;
+    flex-direction: column;
+    gap: 1.25rem;
+    padding: 1.5rem;
+  }
+  .ao-cardtexts > section + section {
+    padding-top: 1.25rem;
+    border-top: 1px solid var(--line);
+  }
+  .ao-cardpage-h3 {
+    font-size: 0.9375rem;
+    font-weight: 650;
+  }
+  /* Plain text as it was typed: line breaks kept, a long unbroken string wraps instead of widening the page. */
+  .ao-prose {
+    max-width: 42rem;
+    margin: 0;
+    line-height: 1.6;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  /* Markdown in the card texts and criteria (docs/tech/markdown.md): the renderer's output, styled with the page's own tokens. */
+  .ao-md {
+    max-width: 42rem;
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+  }
+  .ao-md > * + *,
+  .ao-md li > * + *,
+  .ao-md blockquote > * + * {
+    margin-top: 0.5rem;
+  }
+  /* A heading that follows something gets room above it, so it reads as the start of a part. */
+  .ao-md > * + :is(h4, h5, h6) {
+    margin-top: 1rem;
+  }
+  .ao-md > :first-child {
+    margin-top: 0;
+  }
+  .ao-md p,
+  .ao-md h4,
+  .ao-md h5,
+  .ao-md h6,
+  .ao-md pre,
+  .ao-md blockquote,
+  .ao-md ul,
+  .ao-md ol {
+    margin-bottom: 0;
+  }
+  .ao-md h4,
+  .ao-md h5,
+  .ao-md h6 {
+    font-weight: 600;
+  }
+  .ao-md h4 {
+    font-size: 0.9375rem;
+  }
+  .ao-md h5 {
+    font-size: 0.875rem;
+  }
+  .ao-md h6 {
+    font-size: 0.8125rem;
+    color: var(--ink-muted);
+  }
+  .ao-md ul {
+    list-style: disc;
+    padding-inline-start: 1.25rem;
+  }
+  .ao-md ol {
+    list-style: decimal;
+    padding-inline-start: 1.25rem;
+  }
+  /* A list that starts above 1 has its markers inside the box: a long number (123456789.) would otherwise hang out of the card on a phone. */
+  .ao-md ol[start] {
+    list-style-position: inside;
+    padding-inline-start: 0;
+  }
+  .ao-md blockquote {
+    border-inline-start: 3px solid var(--line-strong);
+    padding-inline: 0.75rem;
+    color: var(--ink-muted);
+  }
+  .ao-md pre {
+    background: color-mix(in srgb, var(--ink) 9%, transparent);
+    border-radius: var(--radius-control);
+    padding: 0.5rem 0.75rem;
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .ao-md pre code {
+    background: none;
+    padding: 0;
+    border-radius: 0;
+    font-size: inherit;
+  }
+  .ao-md hr {
+    border: 0;
+    border-top: 1px solid var(--line);
+  }
+  .ao-md a {
+    color: var(--accent-soft-ink);
+    text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
+  }
+  .ao-md a,
+  .ao-md-host {
+    unicode-bidi: isolate;
+  }
+  .ao-md a:hover {
+    text-decoration-color: currentColor;
+  }
+  .ao-md-host {
+    font-size: var(--text-meta);
+    color: var(--ink-muted);
+  }
+  .ao-md-image-label {
+    color: var(--ink-muted);
+  }
+  /* Positioned so the hidden " (opens in a new tab)" note of a link inside (absolutely positioned) is placed in, and clipped by, this region and cannot widen the page. */
+  .ao-md-table {
+    position: relative;
+    overflow-x: auto;
+  }
+  .ao-md-table table {
+    border-collapse: collapse;
+  }
+  .ao-md-table th,
+  .ao-md-table td {
+    border: 1px solid var(--line);
+    padding: 0.25rem 0.5rem;
+    overflow-wrap: normal;
+    text-align: start;
+    vertical-align: top;
+  }
+  .ao-md-table th {
+    font-weight: 600;
+  }
+  .ao-empty-text {
+    margin: 0;
+    color: var(--ink-muted);
+  }
+  .ao-empty-box {
+    padding: 0.75rem 1rem;
+    border: 1.5px dashed var(--line-strong);
+    border-radius: var(--radius-control);
+    color: var(--ink-muted);
+  }
+
+  .ao-cardcriteria {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    padding: 1.25rem 1.5rem 1.5rem;
+  }
+  .ao-criteria {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .ao-criteria > li {
+    display: grid;
+    grid-template-columns: 3rem minmax(0, 1fr);
+    gap: 0.5rem 0.75rem;
+    padding: 0.875rem 0;
+    border-top: 1px solid var(--line);
+  }
+  .ao-criteria > li:first-child {
+    padding-top: 0.25rem;
+    border-top: 0;
+  }
+  .ao-ac-id {
+    font-family: var(--font-mono);
+    font-size: 0.8125rem;
+    font-weight: 650;
+    line-height: 1.6;
+    font-variant-numeric: tabular-nums;
+  }
+  .ao-ac-body {
+    min-width: 0;
+  }
+  .ao-ac-tools {
+    display: flex;
+    flex-wrap: wrap;
+    grid-column: 2;
+    gap: 0.5rem;
+    align-items: flex-start;
+  }
+  .ao-quiet-panel > summary {
+    min-height: 2rem;
+    padding: 0 0.625rem 0 0.375rem;
+    font-size: 0.8125rem;
+  }
+  .ao-quiet-panel[open] {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+  /* Below 48rem the ID column is too much to lose: an open panel of a criterion row leaves it and spans the whole row, under the ID
+     and the text. Only inside a row's tools: the panels of the actions and the links reuse the class and are not in a row. */
+  @media (max-width: 47.999rem) {
+    .ao-ac-tools .ao-quiet-panel[open] {
+      flex: 0 0 auto;
+      width: calc(100% + 3.75rem);
+      margin-inline-start: -3.75rem;
+    }
+  }
+  .ao-crit-body {
+    padding: 0.75rem;
+  }
+  /* An edit textarea grows with its text (where the browser can), so a long criterion is not cut inside its panel. */
+  .ao-crit-body [data-slot="textarea"] {
+    field-sizing: content;
+    min-height: 5rem;
+    max-height: 20rem;
+  }
+  /* Closed, the tools are quiet text with a chevron: no edge and no fill, muted ink, regular weight, 1.75rem high. The edge and
+     fill come back on hover and when open (an open one is the bordered panel). Always drawn in forced colours. */
+  .ao-quiet-panel:not([open]) {
+    width: fit-content;
+    border-color: transparent;
+    background: transparent;
+    color: var(--ink-muted);
+  }
+  .ao-quiet-panel:not([open]):hover {
+    border-color: var(--line-strong);
+    color: var(--ink);
+  }
+  .ao-quiet-panel:not([open]) > summary {
+    min-height: 1.75rem;
+    padding-inline: 0 0.5rem;
+    font-weight: 400;
+  }
+  .ao-quiet-panel:not([open]) > summary::before {
+    margin-inline-start: 0;
+  }
+  .ao-addcriterion {
+    padding-top: 1rem;
+    border-top: 1px solid var(--line);
+  }
+
+  .ao-checklist {
+    display: flex;
+    flex-direction: column;
+    gap: 0.125rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .ao-checklist > li {
+    display: flex;
+    gap: 0.5rem;
+    align-items: baseline;
+    justify-content: space-between;
+    padding: 0.1875rem 0;
+    font-size: 0.875rem;
+  }
+  .ao-checklist-label {
+    display: flex;
+    min-width: 0;
+    gap: 0.5rem;
+    align-items: baseline;
+    overflow-wrap: anywhere;
+    --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1m0 2a5 5 0 1 1 0 10A5 5 0 0 1 8 3' fill-rule='evenodd'/%3E%3C/svg%3E");
+  }
+  .ao-checklist > li[data-done] .ao-checklist-label {
+    --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1m3.2 4.6 1.1 1.1-5 5-2.9-2.9 1.1-1.1 1.8 1.8z' fill-rule='evenodd'/%3E%3C/svg%3E");
+  }
+  .ao-checklist-label::before {
+    content: "";
+    flex: none;
+    width: 0.9em;
+    height: 0.9em;
+    translate: 0 0.1em;
+    background: var(--warn);
+    mask: var(--glyph) center / contain no-repeat;
+    -webkit-mask: var(--glyph) center / contain no-repeat;
+  }
+  .ao-checklist > li[data-done] .ao-checklist-label::before {
+    background: var(--success);
+  }
+  .ao-checklist-state {
+    flex: none;
+    color: var(--warn);
+    font-size: 0.75rem;
+    font-weight: 650;
+  }
+  .ao-checklist > li[data-done] .ao-checklist-state {
+    color: var(--success);
+  }
+  .ao-meter-wide {
+    width: 100%;
+  }
+
+  .ao-facts {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    margin: 0;
+    font-size: 0.875rem;
+  }
+  .ao-facts > div {
+    display: flex;
+    gap: 1rem;
+    justify-content: space-between;
+  }
+  .ao-facts dt {
+    color: var(--ink-muted);
+  }
+  .ao-facts dd {
+    margin: 0;
+    font-weight: 600;
+  }
+  .ao-cardpage-quiet {
+    margin: 0;
+    padding-inline: 0.25rem;
+    color: var(--ink-muted);
+    font-size: 0.75rem;
+    line-height: 1.125rem;
+    overflow-wrap: anywhere;
+  }
+
+  /* The edit form. */
+  .ao-checkrow {
+    display: flex;
+    gap: 0.625rem;
+    align-items: flex-start;
+    font-weight: 500;
+  }
+  .ao-checkrow > .ao-check {
+    flex: none;
+    margin-top: 0.1875rem;
+  }
+  .ao-confirm-error {
+    margin-inline-start: 1.6875rem;
+  }
+  [data-slot="textarea"].ao-longtext {
+    min-height: 7rem;
+    max-width: 100%;
+    resize: vertical;
+  }
+  /* Design notes: always in the form, so it works without a script. Only the look hides it, while the card does not
+     touch the UI and the field is empty (the placeholder is a space, so :placeholder-shown means empty). Ticking
+     the box shows it again with no script, and what the person typed is never hidden. */
+  .ao-edit-form:has(input[name="touchesUi"]:not(:checked)) .ao-design-notes:has(textarea:placeholder-shown) {
+    display: none;
+  }
+
+  .ao-link {
+    color: var(--accent-soft-ink);
+    text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
+  }
+  .ao-link:hover {
+    text-decoration-color: currentColor;
+  }
+
+  /* ------------------------------------------------------------------ the actions, the links and the history of the card page */
+  .ao-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 0.875rem;
+  }
+  .ao-actions-group {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+  .ao-actions-group + .ao-actions-group {
+    padding-top: 0.875rem;
+    border-top: 1px solid var(--line);
+  }
+  .ao-actions-row {
+    display: flex;
+    min-width: 0;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: flex-start;
+  }
+  /* The Move control of the board, in the panel: it is the same quiet disclosure; open it takes the width. */
+  .ao-actions .ao-move {
+    margin-top: 0;
+  }
+  .ao-actions .ao-move[open] {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+  .ao-actions-hint {
+    margin: 0;
+    color: var(--ink-muted);
+    font-size: 0.8125rem;
+  }
+  .ao-actions form {
+    min-width: 0;
+  }
+  /* An open question on a board card: one line, cut with an ellipsis; the whole text is in the DOM. */
+  .ao-card-waiting {
+    margin: 0;
+    overflow: hidden;
+    color: var(--ink-muted);
+    font-size: 0.75rem;
+    line-height: 1.125rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* The line the open card page shows about itself: a deferred refresh, a stopped poller, the no-script note. */
+  .ao-live {
+    margin: 0;
+    color: var(--ink-muted);
+    font-size: 0.8125rem;
+  }
+  .ao-live-stopped {
+    max-width: 42rem;
+  }
+  /* A blocked card on the board: the reason on one line, cut with an ellipsis; the whole text is in the DOM for a screen reader. */
+  .ao-card-reason {
+    margin: 0;
+    overflow: hidden;
+    color: var(--ink-muted);
+    font-size: 0.75rem;
+    line-height: 1.125rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .ao-links {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    padding: 1.25rem 1.5rem 1.5rem;
+  }
+  .ao-linklist {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    margin: 0;
+  }
+  .ao-linklist > div {
+    display: grid;
+    grid-template-columns: 8rem minmax(0, 1fr);
+    gap: 0.75rem;
+  }
+  /* Below 30rem the label sits above its value, so a long address has the whole width (a 8rem label column left about 170px at 390). */
+  @media (max-width: 29.999rem) {
+    .ao-linklist > div {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 0.125rem;
+    }
+  }
+  .ao-linklist dt {
+    color: var(--ink-muted);
+  }
+  .ao-linklist dd {
+    min-width: 0;
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  .ao-linklist dd[data-empty] {
+    color: var(--ink-muted);
+  }
+  .ao-linkform {
+    display: flex;
+    max-width: 36rem;
+    flex-direction: column;
+    gap: 0.875rem;
+  }
+
+  /* The card's thread (specs/features/threads.md): entries oldest first, each a glyph and a body. No wrapper here scrolls or clips: tables
+     scroll inside their own positioned `.ao-md-table`. */
+  .ao-threadsheet {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    padding: 1.25rem 1.5rem 1.5rem;
+  }
+  .ao-thread {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .ao-entry {
+    position: relative;
+    display: grid;
+    grid-template-columns: 1rem minmax(0, 1fr);
+    gap: 0.25rem 0.625rem;
+    padding: 0.75rem 0;
+    border-top: 1px solid var(--line);
+    scroll-margin-top: 1rem;
+  }
+  .ao-entry:first-child {
+    padding-top: 0.25rem;
+    border-top: 0;
+  }
+  /* An entry the address points at (#m5): an accent bar on the inline start, like the blocked bar of a card. */
+  .ao-entry:target::before {
+    content: "";
+    position: absolute;
+    inset-block: 0.25rem;
+    inset-inline-start: -0.75rem;
+    width: 3px;
+    border-radius: 2px;
+    background: var(--accent);
+  }
+  .ao-entry-body {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 0.25rem;
+  }
+  .ao-entry-head {
+    margin: 0;
+    font-size: 0.9375rem;
+    font-weight: 650;
+    overflow-wrap: anywhere;
+  }
+  .ao-entry-number {
+    color: var(--ink-muted);
+    font-family: var(--font-mono);
+    font-weight: 400;
+  }
+  .ao-entry-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 0.5rem;
+    margin: 0;
+    color: var(--ink-muted);
+    font-size: 0.75rem;
+    line-height: 1.125rem;
+    overflow-wrap: anywhere;
+  }
+  .ao-entry-roles {
+    margin: 0;
+    color: var(--ink-muted);
+    font-size: var(--text-meta);
+    line-height: var(--text-meta--line-height);
+    overflow-wrap: anywhere;
+  }
+  .ao-entry-tags {
+    margin: 0;
+    color: var(--ink-muted);
+    font-size: var(--text-meta);
+    line-height: var(--text-meta--line-height);
+    overflow-wrap: anywhere;
+  }
+  /* Where a question stands: badges (a word in a real border) and, once closed, a sentence. */
+  .ao-entry-state {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.5rem;
+    align-items: center;
+    margin: 0;
+    color: var(--ink-muted);
+    font-size: var(--text-meta);
+    line-height: var(--text-meta--line-height);
+    overflow-wrap: anywhere;
+  }
+  /* Answer, Withdraw and Remove text: a wrapping row of quiet disclosures, like the tools of a criterion. */
+  .ao-entry-tools {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: flex-start;
+    margin-top: 0.25rem;
+  }
+  /* The writing box at the end of the thread. The question's fields are always in the form (so it works without a script); the look
+     hides them while Comment is chosen. */
+  .ao-composer {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    max-width: 42rem;
+    min-width: 0;
+    padding-top: 1rem;
+    border-top: 1px solid var(--line);
+  }
+  .ao-composer-kind {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .ao-composer-kind > legend {
+    padding: 0;
+    margin-bottom: 0.25rem;
+    font-size: 0.8125rem;
+    font-weight: 600;
+  }
+  .ao-composer-radios {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1rem;
+  }
+  .ao-composer-radios input[type="radio"] {
+    flex: none;
+    width: 1.125rem;
+    height: 1.125rem;
+    margin: 0.1875rem 0 0;
+    accent-color: var(--accent);
+  }
+  .ao-composer-question {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    min-width: 0;
+  }
+  .ao-composer:has(input[name="kind"][value="comment"]:checked) .ao-composer-question {
+    display: none;
+  }
+  /* A handoff is a canvas box with a line edge, not an accent callout: accent means "you can act here". */
+  .ao-handoff {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    min-width: 0;
+    margin: 0.25rem 0 0;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-control);
+    background: var(--canvas);
+  }
+  .ao-handoff > div {
+    min-width: 0;
+  }
+  .ao-handoff dt {
+    color: var(--ink-muted);
+    font-size: 0.8125rem;
+    font-weight: 600;
+  }
+  .ao-handoff dd {
+    min-width: 0;
+    margin: 0;
+  }
+  .ao-entry-removed {
+    margin: 0.25rem 0 0;
+    padding: 0.25rem 0.5rem;
+    border: 1px dashed var(--line-strong);
+    border-radius: var(--radius-control);
+    color: var(--ink-muted);
+    overflow-wrap: anywhere;
+  }
+  /* Decisions. The options are plain text under a "Option N" label; the words Recommended and Picked sit in real borders. */
+  .ao-decision-options {
+    display: flex;
+    flex-direction: column;
+    margin: 0.25rem 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .ao-decision-options > li {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 0.125rem;
+    padding: 0.5rem 0 0.5rem 0.5rem;
+    border-top: 1px solid var(--line);
+    border-inline-start: 3px solid transparent;
+  }
+  .ao-decision-options > li:first-child {
+    border-top: 0;
+  }
+  .ao-decision-options > li[data-picked] {
+    border-inline-start-color: var(--success);
+  }
+  .ao-decision-line {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.125rem 0.5rem;
+    align-items: baseline;
+    margin: 0;
+    min-width: 0;
+  }
+  .ao-decision-pos {
+    color: var(--ink-muted);
+    font-family: var(--font-mono);
+    font-size: var(--text-meta);
+    line-height: var(--text-meta--line-height);
+  }
+  .ao-decision-label {
+    min-width: 0;
+    font-weight: 650;
+    overflow-wrap: anywhere;
+  }
+  .ao-decision-tradeoff {
+    margin: 0;
+    color: var(--ink-muted);
+    overflow-wrap: anywhere;
+  }
+  /* Picked: the success tint with a tick, like the success callout; the word is the signal. */
+  .ao-badge-success {
+    --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1m3.2 4.6 1.1 1.1-5 5-2.9-2.9 1.1-1.1 1.8 1.8z' fill-rule='evenodd'/%3E%3C/svg%3E");
+    background: var(--success-soft);
+    color: var(--success);
+  }
+  .ao-badge-success::before {
+    content: "";
+    flex: none;
+    width: 0.75rem;
+    height: 0.75rem;
+    margin-inline-end: 0.25rem;
+    background: currentColor;
+    mask: var(--glyph) center / contain no-repeat;
+    -webkit-mask: var(--glyph) center / contain no-repeat;
+  }
+  /* The disclosure that asks for a Decision, under the writing box. */
+  .ao-decision-ask {
+    max-width: 42rem;
+    min-width: 0;
+  }
+  .ao-decision-form {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 1rem;
+  }
+  .ao-decision-rows {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 0.75rem;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .ao-decision-rows > legend {
+    padding: 0;
+    margin-bottom: 0.5rem;
+    font-size: 0.8125rem;
+    font-weight: 600;
+  }
+  .ao-decision-row {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 0.5rem;
+    padding: 0.75rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-control);
+  }
+  .ao-radio {
+    flex: none;
+    width: 1.125rem;
+    height: 1.125rem;
+    margin: 0.1875rem 0 0;
+    accent-color: var(--accent);
+  }
+  /* The pick form: native radios, none chosen, one solid button. */
+  .ao-pick {
+    display: flex;
+    min-width: 0;
+    flex-basis: 100%;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+  .ao-pick-options {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .ao-pick-options > legend {
+    padding: 0;
+    margin-bottom: 0.25rem;
+    font-size: 0.8125rem;
+    font-weight: 600;
+  }
+  .ao-entry-denied {
+    flex-basis: 100%;
+    margin: 0;
+    color: var(--ink-muted);
+    overflow-wrap: anywhere;
+  }
+  /* The Decisions page: one surface per Decision, oldest first. */
+  .ao-decisions {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .ao-decision-item {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 0.5rem;
+    padding: 1rem 1.25rem 1.25rem;
+  }
+  .ao-decision-title {
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 650;
+    overflow-wrap: anywhere;
+  }
+  .ao-decision-item > .ao-entry-meta {
+    align-items: center;
+    gap: 0.25rem 0.75rem;
+  }
+  .ao-decisions-link[aria-current="page"] {
+    font-weight: 650;
+  }
+
+  /* A person is a round glyph and an agent a rounded square (DESIGN.md); the shape is the signal, the name is beside it. */
+  .ao-actor {
+    display: block;
+    width: 0.875rem;
+    height: 0.875rem;
+    margin-top: 0.25rem;
+    border-radius: 50%;
+    background: var(--person);
+  }
+  .ao-actor[data-kind="agent"] {
+    border-radius: 0.1875rem;
+    background: var(--agent);
+  }
+  /* The mark that holds initials (members page): 2.25rem, so two wide letters (MM, WW, two CJK characters) clear the round edge; a real 2px edge in the member colour, letters in the same colour on its soft tint. */
+  .ao-actor.ao-actor-lg {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    width: 2.25rem;
+    height: 2.25rem;
+    margin-top: 0;
+    overflow: hidden;
+    border: 2px solid var(--person);
+    background: var(--person-soft);
+    color: var(--person);
+    font-size: 0.75rem;
+    line-height: 1;
+    font-weight: 650;
+    letter-spacing: 0;
+    white-space: nowrap;
+    user-select: none;
+  }
+  .ao-actor.ao-actor-lg[data-kind="agent"] {
+    border-radius: 0.5rem;
+    border-color: var(--agent);
+    background: var(--agent-soft);
+    color: var(--agent);
+  }
+  /* A stand-alone link (back, cancel) keeps its look but has a target of at least 24px (WCAG 2.2, 2.5.8): padding-free, so
+     nothing moves, it is only taller than its text. */
+  .ao-link-target {
+    display: inline-flex;
+    align-items: center;
+    /* inline-flex drops a space inside a child: the gap is what separates a leading arrow from the words. */
+    gap: 0.25em;
+    min-height: 1.5rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  [data-slot="button"]:active {
+    transform: none !important;
+  }
+}
+
+/*
+ * Forced colours (Windows high contrast). The browser replaces backgrounds and most colours with
+ * system colours, so every state that relied on a fill needs a second signal that does not:
+ * a real border, text colour, a native control, or an icon that opts out and takes a system colour.
+ */
+@media (forced-colors: active) {
+  :where(a, summary, button, input, select, textarea, [data-slot], [tabindex]):focus-visible {
+    outline: 2px solid Highlight;
+  }
+  /* Icons drawn as masks: opt out of adjustment and take the text colour. */
+  [data-slot="field-error"]::before,
+  .ao-callout::before {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+  /* Primary and destructive buttons: heavier edge, since the fill is gone. */
+  [data-slot="button"][data-variant="solid"] {
+    border: 2px solid Highlight;
+    font-weight: 700;
+  }
+  [data-slot="button"][data-variant="destructive"] {
+    border: 2px double ButtonText;
+    font-weight: 700;
+  }
+  [data-slot="button"][data-disabled],
+  [data-slot="button"]:disabled {
+    opacity: 1;
+    color: GrayText;
+    border-color: GrayText;
+  }
+  /* Invalid: a thicker edge, next to the error text and its icon. */
+  [data-slot="input"][data-invalid],
+  [data-slot="textarea"][data-invalid],
+  [data-slot="field"][data-invalid] [data-slot="password-input"],
+  .ao-check[aria-invalid="true"] {
+    border-width: 2px;
+    border-style: double;
+    box-shadow: none;
+  }
+  [data-slot="input"][readonly],
+  [data-slot="textarea"][readonly] {
+    border-style: dashed;
+  }
+  /* A native checkbox and select draw their own state. */
+  .ao-check {
+    appearance: auto;
+    width: 1.125rem;
+    height: 1.125rem;
+  }
+  .ao-check::after {
+    display: none;
+  }
+  .ao-select {
+    appearance: auto;
+    background-image: none;
+    padding-inline-end: 0.625rem;
+  }
+  /* A checked chip: a 3px Highlight border against a 1px ButtonText one. Width differs because system colours can resolve alike. */
+  .ao-role-chip {
+    border-width: 1px;
+    border-color: ButtonText;
+  }
+  .ao-role-chip:has(:checked) {
+    border-width: 3px;
+    border-color: Highlight;
+    border-style: solid;
+    padding-inline: calc(0.5rem - 2px) calc(0.75rem - 2px);
+    color: CanvasText;
+  }
+  form:has([data-slot="button"]:disabled, [data-slot="button"][data-disabled]) .ao-role-chip {
+    border-style: dashed;
+    color: GrayText;
+  }
+  .ao-disclosure {
+    border-color: ButtonText;
+  }
+  .ao-badge {
+    border-width: 2px;
+  }
+  .ao-callout-danger {
+    border-style: double;
+    border-width: 3px;
+  }
+  .ao-callout-success,
+  .ao-callout-info {
+    border-style: solid;
+    border-width: 2px;
+  }
+  .ao-member[data-disabled="true"] {
+    border-color: GrayText;
+  }
+  code {
+    border: 1px solid ButtonText;
+  }
+  .ao-tokens > li {
+    border-color: ButtonText;
+  }
+  .ao-token-reveal {
+    border-color: CanvasText;
+  }
+  /* No overlap with the rule under the tabs, so the rule is not cut. */
+  .ao-tab {
+    margin-bottom: 0;
+    border-bottom-color: Canvas;
+  }
+  .ao-tab[aria-current="page"] {
+    border-bottom-color: Highlight;
+    text-decoration: underline;
+    text-underline-offset: 0.35em;
+    text-decoration-thickness: 3px;
+  }
+  [data-slot="menu-item"] {
+    border-inline-start-color: Canvas;
+  }
+  [data-slot="menu-item"][aria-current="page"] {
+    border-inline-start-color: Highlight;
+  }
+  /* The board: a heavier edge says blocked and over its limit when fills are gone (the words say it too). */
+  .ao-board:focus-visible {
+    outline-color: Highlight;
+  }
+  .ao-column {
+    border: 1px solid ButtonText;
+  }
+  .ao-column-head {
+    border-bottom-color: ButtonText;
+  }
+  .ao-column[data-limit="at"] .ao-column-head {
+    border-top-color: ButtonText;
+    border-top-style: solid;
+  }
+  .ao-column[data-limit="over"] .ao-column-head {
+    border-top-color: ButtonText;
+    border-top-style: double;
+    border-top-width: 5px;
+  }
+  .ao-card {
+    border-color: ButtonText;
+  }
+  .ao-card[data-blocked]::before {
+    forced-color-adjust: none;
+    width: 6px;
+    background: ButtonText;
+  }
+  .ao-card[data-target] {
+    border: 3px solid Highlight;
+    /* the thicker edge takes its 2px from the padding, so the text does not move */
+    padding: calc(0.5rem - 2px) calc(0.625rem - 2px);
+    box-shadow: none;
+  }
+  .ao-badge-blocked::before,
+  .ao-badge-limit::before,
+  .ao-badge-success::before {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+  /* The picked row keeps its word; the bar on its edge takes a system colour. A transparent edge would be forced to a visible one on every
+     row, so the other rows have no edge at all and the room it takes is padding. */
+  .ao-decision-options > li {
+    border-color: ButtonText;
+    border-inline-start-width: 0;
+    padding-inline-start: calc(0.5rem + 3px);
+  }
+  .ao-decision-options > li[data-picked] {
+    border-inline-start: 3px solid Highlight;
+    padding-inline-start: 0.5rem;
+  }
+  .ao-decision-row {
+    border-color: ButtonText;
+  }
+  .ao-meter {
+    border: 1px solid ButtonText;
+  }
+  .ao-meter > span,
+  .ao-ready[data-complete] .ao-meter > span {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
+  .ao-column-empty {
+    border-color: GrayText;
+  }
+  .ao-move:not([open]) {
+    border-color: ButtonText;
+  }
+  /* The edge is always drawn here, so the chevron needs room inside it. */
+  .ao-move:not([open]) > summary {
+    padding-inline-start: 0.375rem;
+  }
+  .ao-select[aria-invalid="true"] {
+    border-width: 2px;
+    border-style: double;
+    box-shadow: none;
+  }
+  .ao-callout-warn {
+    border-style: solid;
+    border-width: 2px;
+  }
+  .ao-badge-archived {
+    border-style: dashed;
+  }
+  .ao-checklist-label::before {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+  .ao-checklist > li[data-done] .ao-checklist-label::before {
+    background: Highlight;
+  }
+  .ao-checklist-state,
+  .ao-checklist > li[data-done] .ao-checklist-state {
+    color: CanvasText;
+  }
+  .ao-empty-box {
+    border-color: GrayText;
+  }
+  .ao-quiet-panel:not([open]) {
+    border-color: ButtonText;
+    color: ButtonText;
+  }
+  .ao-quiet-panel:not([open]) > summary {
+    padding-inline-start: 0.375rem;
+  }
+  .ao-criteria > li,
+  .ao-cardtexts > section + section,
+  .ao-addcriterion {
+    border-color: ButtonText;
+  }
+  .ao-link {
+    color: LinkText;
+  }
+  .ao-md a {
+    color: LinkText;
+  }
+  .ao-md pre,
+  .ao-md blockquote {
+    border-color: ButtonText;
+  }
+  .ao-md pre {
+    border: 1px solid ButtonText;
+  }
+  /* The inline-code chip's border is for inline code only, not for each line of a block. */
+  .ao-md pre code {
+    border: 0;
+  }
+  .ao-md-table th,
+  .ao-md-table td {
+    border-color: ButtonText;
+  }
+  .ao-actor {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+  .ao-actor.ao-actor-lg,
+  .ao-actor.ao-actor-lg[data-kind="agent"] {
+    background: Canvas;
+    border-color: CanvasText;
+    color: CanvasText;
+  }
+  .ao-member[data-disabled="true"] .ao-actor.ao-actor-lg {
+    border-color: GrayText;
+    color: GrayText;
+  }
+  .ao-actions-group + .ao-actions-group,
+  .ao-entry,
+  .ao-composer {
+    border-color: ButtonText;
+  }
+  /* The fill of a handoff box disappears, so its edge carries the box. */
+  .ao-handoff {
+    border-color: CanvasText;
+  }
+  .ao-entry-removed {
+    border-color: GrayText;
+  }
+  .ao-entry:target::before {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
+}

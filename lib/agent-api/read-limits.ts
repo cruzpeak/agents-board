@@ -1,0 +1,44 @@
+// The bounds of the agent API's reads (specs/features/agents.md, "Limits"). Pure: no database and no `server-only`.
+
+/** The byte budget of one page of a list read (GET /cards, /cards/{n}/criteria, /cards/{n}/entries). Same as `INBOX_BYTES_MAX`. */
+export const READ_PAGE_BYTES_MAX = 131_072
+/** The card read: its criteria part and its thread part each have their own budget; the card's own fields are always whole. */
+export const CARD_CRITERIA_BYTES_MAX = 65_536
+export const CARD_THREAD_BYTES_MAX = 131_072
+/** At most this many criteria in the card read (the rest through GET /cards/{n}/criteria). */
+export const CARD_CRITERIA_MAX = 100
+/** Page sizes: GET /cards, /criteria and /entries take `limit` 1 to 100, default 100. */
+export const READ_PAGE_DEFAULT = 100
+export const READ_PAGE_MAX = 100
+/** GET /cards?waiting=me looks at most this many cards per request (the data layer's `CARDS_SCAN_MAX`, restated here for the docs and tests). */
+export { CARDS_SCAN_MAX } from '@/lib/cards/limits'
+/** Tags of an entry in any read: at most this many users and this many roles (`truncated: true` when cut). Same as `TAGGED_MAX`. */
+export const ENTRY_TAGS_MAX = 50
+/** At most this many entry numbers in a list card's `blockingOpen`. Same as `OPEN_LIST_MAX`. */
+export const BLOCKING_LIST_MAX = 20
+
+/**
+ * Set local to the transaction of every read (`inReadTransaction`, `frame.ts`): a statement or a lock wait that runs longer is
+ * cancelled and the read answers 503 `unavailable`. Three seconds: a read statement is an index lookup or a bounded scan (the
+ * slowest measured at stress sizes, the inbox page over 200,000 open items before its query was rewritten, took 0.15 s), so 3 s
+ * is twenty times that; it is shorter than the write frame's 10 s
+ * (`WRITE_STATEMENT_TIMEOUT_MS`) because a read holds no lock and a retry costs nothing, and far below the routes' `maxDuration`
+ * of 30 s, so a runaway statement is cancelled by the database long before the platform would cut the request.
+ */
+export const READ_STATEMENT_TIMEOUT_MS = 3_000
+
+/**
+ * Also set local to a read's transaction: how long it may sit open between two statements (the shaping of the answer and the network
+ * run there). A read does milliseconds of work between statements, so 10 s is generous; it is below the write frame's 15 s
+ * (`WRITE_IDLE_IN_TRANSACTION_MS`, which also covers a stalled client holding the project lock) and a third of `maxDuration`, so a
+ * connection abandoned mid-read is released by the database well before the platform would cut the request.
+ */
+export const READ_IDLE_IN_TRANSACTION_MS = 10_000
+
+/** The budgets a read operation applies; the REST routes pass `REST_READ_BUDGET`, task A10's tools may pass smaller ones. */
+export type ReadBudget = { pageBytes: number; cardCriteriaBytes: number; cardThreadBytes: number }
+export const REST_READ_BUDGET: ReadBudget = Object.freeze({
+  pageBytes: READ_PAGE_BYTES_MAX,
+  cardCriteriaBytes: CARD_CRITERIA_BYTES_MAX,
+  cardThreadBytes: CARD_THREAD_BYTES_MAX,
+})

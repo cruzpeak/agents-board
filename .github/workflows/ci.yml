@@ -1,0 +1,202 @@
+name: CI
+
+# One job named `CI`, so a single required check can be made from it later.
+# No secrets and no deploy steps: the build must work with nothing but the
+# repository contents. The database and browser tests use a throwaway local
+# Supabase stack started inside the job; its keys are the local demo keys read
+# from `supabase status`, masked, and never stored in the repository.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  # Cancel superseded pull-request runs only; two quick merges to main must both finish.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  ci:
+    name: CI
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # No version input: pnpm/action-setup reads it from `packageManager` in package.json.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          check-latest: true
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      # next-env.d.ts is gitignored, so a clean checkout has no Next types.
+      # `next typegen` writes them (and the route types) without a full build,
+      # which is the documented way to run tsc in CI.
+      - name: Generate Next.js types
+        run: pnpm exec next typegen
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm test:unit
+
+      # Turbopack build cache, keyed on the lockfile and Next config. No broad
+      # restore-key: a stale cache from another lockfile can cost more than a cold build.
+      - uses: actions/cache@v6
+        with:
+          path: .next/cache
+          key: ${{ runner.os }}-nextcache-${{ hashFiles('pnpm-lock.yaml', 'next.config.ts') }}
+      - run: pnpm build
+
+      # Fails if install, typegen or build changed a tracked file or left a new file.
+      - name: Tree clean after build
+        run: |
+          if [ -n "$(git status --porcelain)" ]; then
+            echo "::error::The build changed or added files. Commit them or fix their source."
+            git status --porcelain
+            git diff
+            exit 1
+          fi
+
+      # `next dev` rewrites the nextjs-agent-rules block in AGENTS.md, but only when it
+      # detects an AI agent from env vars (see syncAgentRulesForDev in next's
+      # app-info-log.js). GitHub runners set none, so without AI_AGENT this step would
+      # pass even with the block missing. The block is committed, so the tree must stay clean.
+      - name: Dev server leaves tree clean
+        env:
+          AI_AGENT: github-actions
+        run: |
+          URL=http://localhost:3221/
+          if curl -s -o /dev/null --max-time 2 "$URL"; then
+            echo "::error::Something already answers on port 3221 before the dev server started."
+            exit 1
+          fi
+          pnpm exec next dev -p 3221 > "$RUNNER_TEMP/dev.log" 2>&1 &
+          DEV_PID=$!
+          ok=0
+          for _ in $(seq 1 60); do
+            if ! kill -0 "$DEV_PID" 2>/dev/null; then break; fi
+            if curl -fsS -o /dev/null --max-time 10 "$URL"; then ok=1; break; fi
+            sleep 1
+          done
+          # Success only counts if the dev process we started is still alive.
+          if ! kill -0 "$DEV_PID" 2>/dev/null; then ok=0; fi
+          kill "$DEV_PID" 2>/dev/null || true
+          wait "$DEV_PID" 2>/dev/null || true
+          if [ "$ok" != 1 ]; then
+            echo "::error::Dev server did not start and answer within 60 seconds."
+            cat "$RUNNER_TEMP/dev.log"
+            exit 1
+          fi
+          if [ -n "$(git status --porcelain)" ]; then
+            echo "::error::next dev changed or added files. Commit them."
+            git status --porcelain
+            git diff
+            exit 1
+          fi
+
+      # Local Supabase stack for the database and browser tests. Only Postgres, Auth
+      # and the API gateway start: every other service is excluded because nothing
+      # here uses it (the app talks to Auth and, through Drizzle, to Postgres), which
+      # saves pulling roughly a dozen Docker images. `start` applies supabase/migrations.
+      # Its output goes to a file because its last line is a JSON object holding every key
+      # (database URL, API URL, publishable, secret, JWT secret, anon and service-role
+      # keys). On failure that line and anything that looks like a key are dropped, not
+      # edited, before the rest is printed.
+      - name: Start local Supabase
+        run: |
+          if ! pnpm exec supabase start -x realtime,storage-api,imgproxy,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor > "$RUNNER_TEMP/supabase-start.log" 2>&1; then
+            grep -v -E '^[[:space:]]*[{[]|KEY|SECRET|DB_URL|eyJ|sb_(publishable|secret)_' "$RUNNER_TEMP/supabase-start.log" || true
+            echo "::error::supabase start failed."
+            exit 1
+          fi
+          docker ps --format '{{.Names}}: {{.Status}}'
+
+      # Mask every value `supabase status` reports (not only the ones the next steps use:
+      # the database tests also read the JWT secret and could print it in a failed
+      # assertion), then hand the five the app and tests need to the next steps through
+      # GITHUB_ENV. Masking comes first, before anything else can print a value.
+      - name: Export local Supabase settings
+        run: |
+          status=$(pnpm exec supabase status -o env)
+          count=0
+          while IFS= read -r line; do
+            value=${line#*=}
+            value=${value#\"}
+            value=${value%\"}
+            # Skip empty or very short values: masking them would blank unrelated log text.
+            if [ "${#value}" -ge 4 ]; then
+              echo "::add-mask::$value"
+              count=$((count + 1))
+            fi
+          done <<< "$status"
+          echo "Masked $count values."
+          get() { printf '%s\n' "$status" | sed -n "s/^$1=\"\(.*\)\"$/\1/p" | head -n 1; }
+          api_url=$(get API_URL)
+          publishable=$(get PUBLISHABLE_KEY)
+          secret=$(get SECRET_KEY)
+          db_url=$(get DB_URL)
+          for v in "$api_url" "$publishable" "$secret" "$db_url"; do
+            if [ -z "$v" ]; then echo "::error::supabase status did not give every value."; exit 1; fi
+            echo "::add-mask::$v"
+          done
+          {
+            echo "NEXT_PUBLIC_SUPABASE_URL=$api_url"
+            echo "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=$publishable"
+            echo "SUPABASE_SECRET_KEY=$secret"
+            echo "POSTGRES_URL=$db_url"
+            echo "POSTGRES_URL_NON_POOLING=$db_url"
+          } >> "$GITHUB_ENV"
+      - run: pnpm test:db
+
+      # Chromium is cached per exact Playwright version. A cache hit skips the download;
+      # the system libraries it needs are installed in both cases.
+      - name: Read Playwright version
+        id: playwright
+        run: |
+          version=$(node -p "require('@playwright/test/package.json').version")
+          if [ -z "$version" ]; then
+            echo "::error::Could not read the Playwright version; the cache key would be wrong."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Cache Playwright browsers
+        id: playwright-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ steps.playwright.outputs.version }}
+      - name: Install Chromium
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Install Chromium system libraries
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: pnpm exec playwright install-deps chromium
+      # Runs against a production build (the config builds, then `next start`).
+      - run: pnpm test:e2e
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
+          if-no-files-found: ignore
+
+      # Playwright's output folders and .next are gitignored; nothing else may be left.
+      - name: Tree clean after browser tests
+        run: |
+          if [ -n "$(git status --porcelain)" ]; then
+            echo "::error::The database or browser tests changed or added files."
+            git status --porcelain
+            git diff
+            exit 1
+          fi
