@@ -1,9 +1,11 @@
 import Link from 'next/link'
 import type { ReactNode } from 'react'
 import { DecisionsLink } from '@/components/decisions-link'
+import { InboxLink } from '@/components/inbox-link'
 import { ProjectSwitcher } from '@/components/project-switcher'
 import { SignOutButton } from '@/components/sign-out-button'
 import { requireUser } from '@/lib/auth/dal'
+import { loadInboxCountOrZero } from '@/lib/notifications/loaders'
 import { loadProjectsOrEmpty } from '@/lib/projects/loaders'
 import { loadDecisionCountOrZero } from '@/lib/threads/loaders'
 
@@ -12,6 +14,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   const user = await requireUser()
   const projects = await loadProjectsOrEmpty()
   const decisions = await loadDecisionCountOrZero()
+  const inbox = await loadInboxCountOrZero()
 
   return (
     <>
@@ -32,7 +35,10 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
           </Link>
           <ProjectSwitcher projects={projects.map((p) => ({ slug: p.slug, name: p.name }))} />
           {/* Under sm the link shares the second row with the switcher (the first row has no room for it beside the name); from sm up it sits beside the name. */}
-          <DecisionsLink count={decisions} className="col-start-2 row-start-2 justify-self-end sm:order-3 sm:ml-auto" />
+          <div className="ao-foryou col-start-2 row-start-2 justify-self-end sm:order-3 sm:ml-auto">
+            <InboxLink count={inbox.count} capped={inbox.capped} />
+            <DecisionsLink count={decisions} />
+          </div>
           <div className="col-start-2 row-start-1 flex min-w-0 items-center gap-3 sm:order-4">
             <span className="max-w-24 truncate text-ink-muted sm:max-w-40">{user.displayName}</span>
             <SignOutButton />

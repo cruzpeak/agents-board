@@ -68,8 +68,8 @@ const holds: { items: Hold[]; count: number; countCapped: boolean } = {
   count: 2,
   countCapped: false,
   items: [
-    { number: 2, kind: 'question', askedBy: person(1, 'agent'), addressee: { kind: 'role', role: role(1) }, youCan: { answer: true, withdraw: false } },
-    { number: 5, kind: 'decision', askedBy: person(2), addressee: { kind: 'role', role: role(3) }, youCan: { pick: false, withdraw: true } },
+    { number: 2, kind: 'question', askedBy: person(1, 'agent'), askedByDisabled: false, askedByOwner: false, addressee: { kind: 'role', role: role(1), archived: false }, youCan: { answer: true, withdraw: false } },
+    { number: 5, kind: 'decision', askedBy: person(2), askedByDisabled: false, askedByOwner: false, addressee: { kind: 'role', role: role(3), archived: false }, youCan: { pick: false, withdraw: true } },
   ],
 }
 

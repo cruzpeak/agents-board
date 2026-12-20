@@ -4,7 +4,8 @@ import { moveCardAction } from '@/lib/cards/actions'
 import { limitState, PRIORITY_LABELS, showsReadiness, TYPE_LABELS, type BoardTarget } from '@/lib/cards/board'
 import type { BoardCard, BoardStage } from '@/lib/cards/data'
 import { allowedMoves } from '@/lib/cards/workflow'
-import { boardWaitingLine } from '@/lib/threads/thread-page'
+import { HINT_NUMBERS } from '@/lib/threads/limits'
+import { boardWaitingLine, shortNumbersText } from '@/lib/threads/thread-page'
 import { BoardFeedback } from './board-feedback'
 import { MoveControl } from './move-control'
 
@@ -66,7 +67,7 @@ function CardView({ slug, card, stage, stages, canManage, isTarget, epoch }: {
           {card.blocked ? <span className="ao-badge ao-badge-warn ao-badge-blocked">Blocked</span> : null}
           {card.blockingOpen.length > 0 ? (
             <span className="ao-badge ao-badge-warn ao-badge-limit">
-              Blocking<span className="sr-only">: {card.blockingOpen.map((n) => `m${n}`).join(', ')}</span>
+              Blocking<span className="sr-only">: {shortNumbersText(card.blockingOpen, HINT_NUMBERS)}</span>
             </span>
           ) : null}
           {readiness ? (

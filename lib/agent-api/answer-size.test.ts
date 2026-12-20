@@ -202,7 +202,8 @@ describe('the dismiss answer and the inbox page (task A8b)', () => {
       number: 2147483647 - i,
       kind: 'decision',
       askedBy: person,
-      addressee: { kind: 'role', role: { id: 'x', key: 'r'.repeat(40), name: emoji(100) } },
+      askedByDisabled: false, askedByOwner: false,
+      addressee: { kind: 'role', role: { id: 'x', key: 'r'.repeat(40), name: emoji(100) }, archived: false },
       youCan: { pick: false, withdraw: true },
     })
     const items = Array.from({ length: OPEN_LIST_MAX }, (_, i) => hold(i))
@@ -339,7 +340,8 @@ describe('the read budgets (task A8d)', () => {
     number: 2147483647 - i,
     kind: 'decision',
     askedBy: person,
-    addressee: { kind: 'role', role },
+    askedByDisabled: false, askedByOwner: false,
+    addressee: { kind: 'role', role, archived: false },
     youCan: { pick: false, withdraw: true },
   })
   const maximalCard = (over: Partial<CardDetail> = {}): CardDetail => {

@@ -3,9 +3,13 @@ import type { WaitingOn } from '@/lib/cards/workflow'
 import type { ThreadEntry } from './data'
 import {
   addresseeOptions,
+  blockingFacts,
   blockingHint,
-  blockingLine,
+  blockingSummary,
   boardWaitingLine,
+  holdsMoreLine,
+  shortNumbers,
+  shortNumbersText,
   decisionHeading,
   decisionState,
   inboxNote,
@@ -259,31 +263,80 @@ describe('waitingLine', () => {
   })
 })
 
-describe('blockingLine and blockingHint', () => {
-  it('say nothing when nothing blocks', () => {
-    expect(blockingLine([])).toBeNull()
-    expect(blockingHint([])).toBeNull()
+const q = (number: number) => ({ number, kind: 'question' as const })
+const d = (number: number) => ({ number, kind: 'decision' as const })
+const many = (n: number) => Array.from({ length: n }, (_, i) => q(i + 1))
+
+/** `blockingSummary` takes the kinds of ALL the open holds; here they are those of the list given. */
+const summary = (open: { count: number; capped: boolean }, list: { number: number; kind: 'question' | 'decision' }[]) =>
+  blockingSummary(open, { questions: list.some((o) => o.kind === 'question'), decisions: list.some((o) => o.kind === 'decision') })
+
+describe('blockingSummary', () => {
+  it('names the kinds of all the open holds, not only of the rows shown: a Decision past the 20th makes it "picked" too', () => {
+    const rows = many(20)
+    expect(blockingSummary({ count: 21, capped: false }, { questions: true, decisions: true })).toContain('answered, picked or withdrawn')
+    expect(blockingFacts({ items: rows, count: 21, countCapped: false, kinds: { questions: true, decisions: true } }, []).kinds).toEqual({ questions: true, decisions: true })
+    // Without the kinds a caller has only the rows: theirs.
+    expect(blockingFacts({ items: rows, count: 21, countCapped: false }, []).kinds).toEqual({ questions: true, decisions: false })
   })
-  it('one blocking question', () => {
-    expect(blockingLine([{ number: 5, kind: 'question' }])).toEqual({
-      lead: 'Blocking: ',
-      numbers: [5],
-      tail: '. Moving forward, Send for approval and Approve are refused until it is answered or withdrawn.',
-    })
-    expect(blockingHint([{ number: 5, kind: 'question' }])).toEqual({ lead: 'Blocked by ', numbers: [5], tail: ': see Waiting on.' })
+  it('says nothing when nothing blocks', () => {
+    expect(summary({ count: 0, capped: false }, [])).toBeNull()
   })
-  it('many', () => {
-    const open = [
-      { number: 5, kind: 'question' as const },
-      { number: 7, kind: 'question' as const },
-    ]
-    expect(blockingLine(open)?.numbers).toEqual([5, 7])
-    expect(blockingLine(open)?.tail).toContain('until they are answered or withdrawn')
-    expect(blockingHint(open)?.numbers).toEqual([5, 7])
+  it('counts the open items and names what ends them', () => {
+    expect(summary({ count: 1, capped: false }, [q(5)])).toBe('Blocking: 1 open item stops Moving forward, Send for approval and Approve until it is answered or withdrawn.')
+    expect(summary({ count: 3, capped: false }, [q(5), q(7), q(9)])).toBe('Blocking: 3 open items stop Moving forward, Send for approval and Approve until they are answered or withdrawn.')
+    expect(summary({ count: 25, capped: false }, [q(1), d(2)])).toBe('Blocking: 25 open items stop Moving forward, Send for approval and Approve until they are answered, picked or withdrawn.')
+    expect(summary({ count: 1, capped: false }, [d(9)])).toBe('Blocking: 1 open item stops Moving forward, Send for approval and Approve until it is picked or withdrawn.')
   })
-  it('a Decision is resolved, not answered or withdrawn', () => {
-    expect(blockingLine([{ number: 9, kind: 'decision' }])?.tail).toContain('until it is resolved')
-    expect(blockingHint([{ number: 9, kind: 'decision' }])?.numbers).toEqual([9])
+  it('says more than 1,000 when the count is capped', () => {
+    expect(summary({ count: 1000, capped: true }, [q(1)])).toBe('Blocking: more than 1,000 open items stop Moving forward, Send for approval and Approve until they are answered or withdrawn.')
+  })
+})
+
+describe('holdsMoreLine', () => {
+  it('is null when every hold is listed, and counts the rest otherwise', () => {
+    expect(holdsMoreLine(3, { count: 3, capped: false })).toBeNull()
+    expect(holdsMoreLine(20, { count: 20, capped: false })).toBeNull()
+    expect(holdsMoreLine(20, { count: 25, capped: false })).toBe('and 5 more. The thread lists every entry.')
+    expect(holdsMoreLine(20, { count: 3000, capped: false })).toBe('and 2,980 more. The thread lists every entry.')
+    expect(holdsMoreLine(20, { count: 1000, capped: true })).toBe('and many more. The thread lists every entry.')
+  })
+})
+
+describe('shortNumbers and blockingHint', () => {
+  it('shortNumbers keeps the first numbers and counts the rest', () => {
+    expect(shortNumbers([], 3)).toEqual({ shown: [], more: 0 })
+    expect(shortNumbers([5], 3)).toEqual({ shown: [5], more: 0 })
+    expect(shortNumbers([5, 7, 9], 3)).toEqual({ shown: [5, 7, 9], more: 0 })
+    expect(shortNumbers([5, 7, 9, 11], 3)).toEqual({ shown: [5, 7, 9], more: 1 })
+    expect(shortNumbers(many(2000).map((o) => o.number), 3).more).toBe(1997)
+  })
+  it('shortNumbersText is the board badge text', () => {
+    expect(shortNumbersText([5, 7], 3)).toBe('m5, m7')
+    expect(shortNumbersText(many(20).map((o) => o.number), 3)).toBe('m1, m2, m3 and 17 more')
+  })
+  const facts = (open: { number: number; kind: 'question' | 'decision' }[], count = open.length, capped = false) => blockingFacts({ items: open.slice(0, 20), count, countCapped: capped }, [])
+  it('the hint says nothing when nothing blocks', () => {
+    expect(blockingHint(facts([]))).toBeNull()
+  })
+  it('the hint is today\'s text for three numbers or fewer', () => {
+    expect(blockingHint(facts([q(5)]))).toEqual({ lead: 'Blocked by ', numbers: [5], more: '', tail: ': see Waiting on.' })
+    expect(blockingHint(facts([q(5), q(7), d(9)]))).toEqual({ lead: 'Blocked by ', numbers: [5, 7, 9], more: '', tail: ': see Waiting on.' })
+  })
+  it('the hint names three numbers and counts the rest, from the count of the holds, not from the list it was given', () => {
+    expect(blockingHint(facts(many(20)))).toEqual({ lead: 'Blocked by ', numbers: [1, 2, 3], more: ' and 17 more', tail: ': see Waiting on.' })
+    expect(blockingHint(facts(many(25)))?.more).toBe(' and 22 more')
+    expect(blockingHint(facts(many(25), 3000))?.more).toBe(' and 2,997 more')
+  })
+  it('a capped count says "many more", the same word the sheet uses', () => {
+    expect(blockingHint(facts(many(25), 1000, true))?.more).toBe(' and many more')
+  })
+  it('without the holds, the card\'s own list stands in cut to 20 and 1,000, so nothing larger is ever rendered', () => {
+    const f = blockingFacts(null, many(3000))
+    expect(f.numbers).toHaveLength(20)
+    expect(f.kinds).toEqual({ questions: true, decisions: false })
+    expect(f).toMatchObject({ count: 1000, capped: true })
+    expect(blockingFacts(null, many(2))).toMatchObject({ count: 2, capped: false })
   })
 })
 

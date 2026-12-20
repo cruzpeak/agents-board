@@ -97,7 +97,7 @@ test('creating a card puts it in Backlog with its number, says so, and leaves fo
   await expect(tabs).toHaveText(['Overview', 'Board', 'Members'])
   await tabs.nth(1).click()
   await expect(page).toHaveURL(new RegExp(`/projects/${slug}/board$`))
-  await expect(page.getByRole('link', { name: 'Board' })).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByRole('link', { name: 'Board', exact: true })).toHaveAttribute('aria-current', 'page')
 
   // An empty board says how to start, and still shows every column.
   await expect(page.getByRole('heading', { name: 'No cards yet' })).toBeVisible()
@@ -118,7 +118,7 @@ test('creating a card puts it in Backlog with its number, says so, and leaves fo
   const title = `First card ${id}`
   await page.getByRole('link', { name: 'New card' }).click()
   // The Board tab stays current on the form.
-  await expect(page.getByRole('link', { name: 'Board' })).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByRole('link', { name: 'Board', exact: true })).toHaveAttribute('aria-current', 'page')
   await fillNewCard(page, { title, type: 'Bug', priority: 'High' })
 
   await expect(page).toHaveURL(new RegExp(`/projects/${slug}/board\\?card=1$`))

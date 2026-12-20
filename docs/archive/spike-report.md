@@ -135,7 +135,7 @@ These edits have been made by the coordinator (SPEC.md draft 2, commits `c9a8b5a
 | Vercel project `agents-office-spike` | Production host `agents-office-spike.vercel.app`; the `-cruz-peak` alias is behind Vercel sign-in |
 | Supabase database attached to that project | Holds the spike events (98 rows after C8, plus local test rows written afterwards) |
 | GitHub connection on claude.ai | Now `cruzpeak`, was the bot account. Sanistay cloud sessions probably act as `cruzpeak` now (inferred, not tested). Conflicts with Sanistay's rule that cloud sessions push as the bot account, never as Juan's admin account. Juan must choose: back to the bot account with access to each project's repos, or keep his account and change that rule. The spike's results do not depend on the choice |
-| Sandbox repo `cruzpeak/agents-office-sandbox` | Has PR #1 (draft, open), branch `spike/c5-c5-1795514695`, main with the template and the timeout change |
+| Sandbox repo `cruzpeak/agents-office-sandbox` | Deleted 2026-12-20. Its main branch matched [`spike/sandbox-template/`](../../spike/sandbox-template/), timeout change included; PR #1 (spike C5) was closed |
 | The routine "agents-office spike" and its API token | The token lives in `spike/.env.local` and in claude.ai |
 | Cloud environment `agents-office-spike` | Holds the `AGENTS_OFFICE_TOKEN` variable |
 | Temporary clone-check routine (disabled) | Made by the coordinator |

@@ -158,6 +158,7 @@ A user gets a notification when:
 
 - it is tagged in a message
 - a question is addressed to it, or its own question is answered
+- its own question or Decision is withdrawn by someone else (decision 49)
 - a card enters a stage in which its role acts (the handoff is the notification)
 - a Decision it asked for is resolved
 - a card it owns is blocked, unblocked or stopped (from task B2 of milestone 4, which lets a card be assigned to a member; "stopped" comes with milestone 5)
@@ -166,7 +167,8 @@ Settled for milestone 4 (2026-12-09, decision 42):
 
 - **Written with its cause.** A notification is written in the same transaction as the change that causes it, whether the change comes from the browser or from the agent interface, so the owner's actions notify agents and agents' actions notify the owner.
 - **Who receives it.** A notification for a role reaches every enabled member holding that role. The author of the cause never gets one for their own action. The owner gets the ones addressed to him or to a role he holds.
-- **When it closes.** A question's notification closes when the question is answered or withdrawn. A handoff's notification closes when the card leaves that stage or the user writes a handoff on it. A tag, an answer to the user's own question or a resolved Decision stays until the user dismisses it or replies to that entry; writing something else on the card does not close it. The user can dismiss any open notification.
+- **When it closes.** A question's notification closes when the question is answered or withdrawn. A handoff's notification closes when the card leaves that stage or the user writes a handoff on it. A tag, an answer to the user's own question, a resolved Decision or a notice that the user's entry was withdrawn stays until the user dismisses it; there is no reply link, and writing on the card does not close it (decision 46). The user can dismiss any open notification; dismissing a question's notification does not answer or close the question.
+- **Decisions and the owner.** A new Decision creates no notification for the owner: it is on the Decisions page, with its own count (decision 47).
 - **The inbox is the truth.** A wake (below) is a hint that the inbox has something; a lost wake costs a delay, never a lost item.
 - **In review.** The stage has no acting role until milestone 5, so the developer agent tags `@approver` after its handoff into it, and the tag is what tells the owner (decision 36).
 

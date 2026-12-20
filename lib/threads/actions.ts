@@ -5,6 +5,7 @@ import { notFound, redirect, unstable_rethrow } from 'next/navigation'
 import { describeDbError, secretsFromUrl } from '@/lib/db/connection'
 import { peekDatabaseUrl } from '@/lib/env'
 import { FAILED_MESSAGE } from '@/lib/members/messages'
+import { revalidateShell } from '@/lib/shell'
 import { submitAnswer, submitComment, submitDecision, submitPick, submitQuestion, submitRemoveText, submitWithdraw, submitWithdrawDecision } from './commands'
 import { decisionFieldErrors, decisionRows, ROWS, rowFields } from './decision-rows'
 import type { Posted, ThreadResult } from './data'
@@ -50,6 +51,8 @@ async function attempt<T>(label: string, run: () => Promise<ThreadResult<T>>): P
 function revalidateCard() {
   revalidatePath('/projects/[slug]/cards/[number]', 'page')
   revalidatePath('/projects/[slug]/board', 'page')
+  // An answer, a withdrawal or a removed text closes items of the owner's inbox: the header counts them.
+  revalidateShell()
 }
 
 /** "Posted as m14." and, when the message tagged anybody, " Tagged @ana, @qa.". */
@@ -139,7 +142,7 @@ export async function removeEntryTextAction(slug: string, number: number, entry:
 // is bound by a Server Component; a pick reads only `option` from the form.
 
 function revalidateDecisions() {
-  revalidatePath('/', 'layout')
+  revalidateShell()
 }
 
 export async function askDecisionAction(slug: string, number: number, _previous: DecisionState, formData: FormData): Promise<DecisionState> {

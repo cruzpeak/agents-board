@@ -2,7 +2,7 @@
 type: release
 status: active
 owner: tech-lead
-updated: 2026-12-10
+updated: 2026-12-18
 ---
 
 # Production checklist
@@ -130,6 +130,23 @@ select
                       'card_entries_decision_addressee_check', 'card_entries_decision_body_check',
                       'card_entries_closed_option_fkey'))                                  as entry_checks_validated;   -- 9
 ```
+
+## The inbox and pages that refresh (milestone 4)
+
+Run this after the release that carries the owner's inbox (task A9). Step 45, Sign out, stays the last step of the checklist: the steps here are numbered from 46 and are run before it. The browser tests prove the rules on a local stack against a production build; what only the real host shows is that the page is served, that the header count follows an agent's write, and that an agent's token works. Steps 47 and 48 use a token you make yourself on the Members page and a command you run in your own terminal; nobody else holds it. Use the checklist project and the agent of the earlier sections.
+
+| # | Step | Expected |
+|---|---|---|
+| 46 | Look at the header on any page | "Inbox" is before "Decisions"; it has a number only if something is open, and that number is the one to compare with step 49 |
+| 47 | In the checklist project, on the Members tab, open the checklist agent's Tokens panel and create a token labelled "inbox check". Copy it. In your own terminal run `read -s AGENTS_BOARD_TOKEN && export AGENTS_BOARD_TOKEN` and paste it (nothing shows) | The token is shown once on the page |
+| 48 | Make a card "Checklist inbox card" on the board. In the terminal: `curl -s -o /dev/null -w '%{http_code}\n' -X POST -H "Authorization: Bearer $AGENTS_BOARD_TOKEN" -H 'Content-Type: application/json' -H "Idempotency-Key: $(uuidgen)" -d '{"body":"Inbox check: may I go on?","blocking":true,"to":{"role":"approver"}}' https://agents-board-teal.vercel.app/api/v1/cards/<N>/questions` with the card's number for `<N>` | `201` |
+| 49 | Reload any page | The header's Inbox number is one more than in step 46 |
+| 50 | Press "Inbox" in the header | The item "mM on #N Checklist inbox card, <project>", "Question to Approver, your role", Blocking, the agent's square mark and its name, and "You can answer it or withdraw it on the card." |
+| 51 | Open "Dismiss" on that item | The sentence says the question stays open and still holds the card. Press "Yes, dismiss mM": "Dismissed mM on #N in <project>.", the item is gone and the header number is back to the one of step 46 |
+| 52 | Open the card | "Waiting on" lists mM with "Answer: you" and "Withdraw: <agent> or you"; the question is still Open and Blocking |
+| 53 | Run the command of step 48 again (it makes a new question), open `/inbox`, then open the card and answer the new question | After the answer the header number drops without a reload, and `/inbox` no longer lists it |
+| 54 | Revoke the "inbox check" token on the Members tab, then in the terminal run `unset AGENTS_BOARD_TOKEN` | The token is listed as revoked |
+| 55 | Open `/inbox` in a window 390 pixels wide (or on a phone) | Nothing scrolls sideways; Inbox and Decisions are both in the header |
 
 ## Signing out
 

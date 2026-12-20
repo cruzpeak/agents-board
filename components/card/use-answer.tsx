@@ -33,6 +33,12 @@ export function PageNotes({ resetKey = '', children }: { resetKey?: string; chil
   return <PageNotesContext value={{ submitted: at === resetKey, mark: () => setAt(resetKey) }}>{children}</PageNotesContext>
 }
 
+/** For a form that does not use `useAnswer` (the inbox's Dismiss): the function to call on submit, so the page's note is not shown beside the form's own answer. */
+export function useMarkSubmitted(): () => void {
+  const page = useContext(PageNotesContext)
+  return () => page?.mark()
+}
+
 /** Shows its children until an in-place form is submitted in the current epoch (see `PageNotes`). */
 export function UntilSubmitted({ children }: { children: ReactNode }) {
   const page = useContext(PageNotesContext)

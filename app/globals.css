@@ -2031,6 +2031,106 @@
   .ao-decisions-link[aria-current="page"] {
     font-weight: 650;
   }
+  /* The header's two counted links, Inbox then Decisions, side by side in one cell of the header grid. */
+  .ao-foryou {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0 0.75rem;
+  }
+
+  /* The owner's inbox page: one compact surface per item, newest first. */
+  .ao-inbox {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .ao-inbox-item {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 0.375rem;
+    padding: 0.75rem 1rem;
+  }
+  .ao-inbox-title {
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 650;
+    overflow-wrap: anywhere;
+  }
+  .ao-inbox-cause {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 0.5rem;
+    margin: 0;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+  .ao-inbox-item > .ao-entry-meta {
+    align-items: center;
+    gap: 0.25rem 0.75rem;
+  }
+  .ao-inbox-can {
+    margin: 0;
+    color: var(--ink-muted);
+    overflow-wrap: anywhere;
+  }
+  .ao-inbox-dismiss {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+  /* The one-press Dismiss: the SDK's plain button (it has only solid and destructive), as quiet as the closed disclosure beside it on a
+     question: regular weight, muted ink, the disclosure's size and height. Hover and focus bring the ordinary ink back. */
+  [data-slot="button"].ao-dismiss {
+    min-height: 2rem;
+    padding-inline: 0.75rem;
+    color: var(--ink-muted);
+    font-size: 0.8125rem;
+    font-weight: 400;
+  }
+  [data-slot="button"].ao-dismiss:hover:not(:disabled),
+  [data-slot="button"].ao-dismiss:focus-visible {
+    color: var(--ink);
+  }
+
+  /* The holds of a card (Waiting on): one line each, who asked it, who can lift it. */
+  .ao-holds {
+    display: flex;
+    flex-direction: column;
+    gap: 0.375rem;
+    margin: 0.5rem 0 0;
+    padding: 0;
+    list-style: none;
+    overflow-wrap: anywhere;
+  }
+  .ao-holds > li {
+    min-width: 0;
+  }
+  .ao-holds-more {
+    margin: 0.5rem 0 0;
+  }
+  /* A member in a hold's line: the mark and the name are plain inline content. The mark sits on the baseline of the text beside it
+     (the default `.ao-actor` is a block with a top margin, made for the thread's flex rows), the mark stays with the first word of
+     the name, and the name wraps like any text. */
+  .ao-holds .ao-actor {
+    /* An inline box, not an atomic one: nothing allows a line break between it and the first word of the name, so the mark never ends a
+       line alone. It has no text (font-size 0) and its size is its padding: 0.875rem square, lifted a little off the baseline. */
+    display: inline;
+    margin-top: 0;
+    margin-inline-end: 0.375rem;
+    padding: 0.4375rem;
+    font-size: 0;
+    line-height: 0;
+    position: relative;
+    top: -0.1875rem;
+  }
 
   /* A person is a round glyph and an agent a rounded square (DESIGN.md); the shape is the signal, the name is beside it. */
   .ao-actor {
@@ -2309,6 +2409,14 @@
   }
   .ao-empty-box {
     border-color: GrayText;
+  }
+  /* The owner's inbox: an item keeps a drawn edge and the one-press Dismiss keeps its edge and text colour, whatever the engine does with fills. */
+  .ao-inbox-item {
+    border: 1px solid ButtonText;
+  }
+  [data-slot="button"].ao-dismiss {
+    border-color: ButtonText;
+    color: ButtonText;
   }
   .ao-quiet-panel:not([open]) {
     border-color: ButtonText;

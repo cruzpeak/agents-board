@@ -5,6 +5,7 @@ import { notFound, redirect, unstable_rethrow } from 'next/navigation'
 import { describeDbError, secretsFromUrl } from '@/lib/db/connection'
 import { peekDatabaseUrl } from '@/lib/env'
 import { FAILED_MESSAGE } from '@/lib/members/messages'
+import { revalidateShell } from '@/lib/shell'
 import {
   submitAddCriterion,
   submitApproveCard,
@@ -52,6 +53,12 @@ const GONE_STAGE_MESSAGE = 'That stage is no longer on this board. Reload the pa
 
 const text =(v: FormDataEntryValue | null) => (typeof v === 'string' ? v : '')
 
+/** The board page, and the signed-in shell: a move, an approval or an archive can close or hide an item of the owner's inbox, which the header counts. */
+function revalidateBoard() {
+  revalidatePath('/projects/[slug]/board', 'page')
+  revalidateShell()
+}
+
 /** Runs a command. An unexpected failure is logged as one redacted line and becomes a form message. */
 async function attempt<T>(label: string, run: () => Promise<Result<T>>): Promise<Result<T> | 'failed'> {
   try {
@@ -77,7 +84,7 @@ export async function createCardAction(slug: string, _previous: NewCardState, fo
       form: refusalMessage(result),
     }
   }
-  revalidatePath('/projects/[slug]/board', 'page')
+  revalidateBoard()
   redirect(boardUrl(slug, { card: result.value.number }))
 }
 
@@ -121,7 +128,7 @@ async function moveCardFrom(slug: string, number: number, formData: FormData, pl
     // says so at board level instead. The card page is still there (an archived card can be read), so it says so in the control.
     if (result.reason === 'archived') {
       if (place === 'page') return refused({ form: refusalMessage(result, 'page') })
-      revalidatePath('/projects/[slug]/board', 'page')
+      revalidateBoard()
       redirect(boardUrl(slug, { gone: number }))
     }
     // `no-stage` has a sentence about creating a card; here it means the chosen stage went away meanwhile.
@@ -135,7 +142,7 @@ async function moveCardFrom(slug: string, number: number, formData: FormData, pl
     }
     return refused({ form: refusalMessage(result, place) ?? 'Choose a stage to move the card to.' })
   }
-  revalidatePath('/projects/[slug]/board', 'page')
+  revalidateBoard()
   if (place === 'page') {
     revalidatePath('/projects/[slug]/cards/[number]', 'page')
     redirect(cardUrl(slug, number, { done: { kind: 'stage', version: result.value.version } }))
@@ -230,7 +237,7 @@ export async function editCardAction(slug: string, number: number, _previous: Ed
   // Nothing was written (no version bump): say so in place, with what was typed, instead of a redirect that reads like a save.
   if (!result.value.changed) return { values, fields: {}, saved: NOTHING_CHANGED_MESSAGE }
   revalidatePath('/projects/[slug]/cards/[number]', 'page')
-  revalidatePath('/projects/[slug]/board', 'page')
+  revalidateBoard()
   redirect(cardUrl(slug, number, { saved: result.value.version }))
 }
 
@@ -265,7 +272,7 @@ export async function addCriterionAction(slug: string, number: number, _previous
     return { values, ...contentRefusal(result), version: posted(formData) }
   }
   revalidatePath('/projects/[slug]/cards/[number]', 'page')
-  revalidatePath('/projects/[slug]/board', 'page')
+  revalidateBoard()
   const { criterionNumber, returned } = result.value
   return { values: { text: '', confirmReturn: false }, fields: {}, saved: `AC${criterionNumber} added.${returned ? returnedSentence(formData) : ''}` }
 }
@@ -287,7 +294,7 @@ export async function editCriterionAction(
     return { values, ...contentRefusal(result), version: posted(formData) }
   }
   revalidatePath('/projects/[slug]/cards/[number]', 'page')
-  revalidatePath('/projects/[slug]/board', 'page')
+  revalidateBoard()
   const { returned, changed } = result.value
   return {
     values: { text: values.text, confirmReturn: false },
@@ -318,7 +325,7 @@ export async function removeCriterionAction(
     return { values, ...contentRefusal(result), version: posted(formData) }
   }
   revalidatePath('/projects/[slug]/cards/[number]', 'page')
-  revalidatePath('/projects/[slug]/board', 'page')
+  revalidateBoard()
   redirect(cardUrl(slug, number, { removed: criterionNumber }))
 }
 
@@ -363,7 +370,7 @@ async function panelAction(
     return { values, ...panelRefusal(result, nostage) }
   }
   revalidatePath('/projects/[slug]/cards/[number]', 'page')
-  revalidatePath('/projects/[slug]/board', 'page')
+  revalidateBoard()
   redirect(cardUrl(slug, number, { done: { kind, version: result.value.version } }))
 }
 
@@ -417,6 +424,6 @@ export async function setLinksAction(slug: string, number: number, _previous: Li
     return { values, ...panelRefusal(result, 'other'), version: posted(formData, 'baseVersion') }
   }
   revalidatePath('/projects/[slug]/cards/[number]', 'page')
-  revalidatePath('/projects/[slug]/board', 'page')
+  revalidateBoard()
   return { values, fields: {}, saved: result.value.changed ? 'Links saved.' : 'Nothing changed, so nothing was saved.' }
 }

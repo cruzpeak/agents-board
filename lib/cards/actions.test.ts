@@ -80,6 +80,8 @@ describe('moveCardAction', () => {
     await expect(moveCardAction('p', 7, { to: '' }, form({ from: 'backlog', to: 'refining' }))).rejects.toThrow('NEXT_REDIRECT /projects/p/board?card=7')
     expect(commands.submitMoveCard).toHaveBeenCalledWith('p', 7, { from: 'backlog', to: 'refining' })
     expect(revalidatePath).toHaveBeenCalledWith('/projects/[slug]/board', 'page')
+    // A move closes the handoff items of the owner's inbox: the signed-in shell, which counts them, is re-rendered too.
+    expect(revalidatePath).toHaveBeenCalledWith('/', 'layout')
   })
 
   it('shows the sentence of each refusal and keeps the choice', async () => {
