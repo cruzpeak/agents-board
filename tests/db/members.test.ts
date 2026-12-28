@@ -7,7 +7,9 @@ import { addAgent, addExistingUser, disableUser, enabledApprovers, enabledPerson
 import { handleMatchesAnyRoleKey, roleKeyMatchesAnyHandle } from '@/lib/members/handles'
 import { RESERVED_HANDLES } from '@/lib/members/limits'
 import { createProject, getProject, listProjects } from '@/lib/projects/data'
+import { generateToken, hashToken } from '@/lib/agent-auth/token'
 import { sql, uniq } from './helpers'
+import { addBot, board as tokenBoard, mint, type Board } from './agent-tokens-support'
 
 afterAll(async () => {
   await sql.end()
@@ -811,6 +813,186 @@ describe('disableUser and enableUser', () => {
       expect(await disableUser(tx, { id: owner }, agent.userId)).toEqual({ ok: true, value: { changed: true } })
       const [row] = await tx.select().from(schema.users).where(eq(schema.users.id, agent.userId))
       expect(row!.disabledAt).not.toBeNull()
+    })
+  })
+})
+
+/** A token row made by SQL (no function of the app makes an expired one or one revoked by someone else): its secret, hash and id. */
+async function rawToken(
+  tx: Tx,
+  b: Board,
+  memberId: string,
+  slot: 1 | 2,
+  o: { expired?: boolean; revokedBy?: string } = {},
+): Promise<{ token: string; hash: string; id: string }> {
+  const token = generateToken()
+  const hash = hashToken(token)
+  const rows = await tx.execute<{ id: string }>(dsql`
+    insert into public.agent_tokens
+      (project_id, member_id, slot, token_hash, display_prefix, label, created_by_user_id, created_at, expires_at, revoked_at, revoked_by_user_id)
+    values (${b.id}, ${memberId}, ${slot}, ${hash}, ${token.slice(0, 12)}, ${`raw ${slot}`}, ${b.owner},
+      ${o.expired || o.revokedBy ? dsql`now() - interval '3 days'` : dsql`now()`},
+      ${o.expired ? dsql`now() - interval '1 day'` : null},
+      ${o.revokedBy ? dsql`now() - interval '2 days'` : null}, ${o.revokedBy ?? null})
+    returning id`)
+  return { token, hash, id: rows[0]!.id }
+}
+
+const tokenRow = async (tx: Tx, id: string) => {
+  const [r] = await tx.select().from(schema.agentTokens).where(eq(schema.agentTokens.id, id))
+  return r!
+}
+
+describe('disableUser revokes the agent\'s tokens (decision 56)', () => {
+  /** An agent in P (two live tokens, one of them expired, and one revoked earlier by somebody else) and in Q (one token, Q archived), and another agent's token in P. */
+  async function world(tx: Tx) {
+    const owner = await person(tx, { owner: true })
+    const P = await tokenBoard(tx, owner)
+    const Q = await tokenBoard(tx, owner)
+    const bot = await addBot(tx, P, 'tok-bot')
+    const added = await addExistingUser(tx, { id: owner }, Q.slug, bot.userId, [Q.roles.developer!])
+    if (!added.ok) throw new Error('could not add to Q')
+    const other = await addBot(tx, P, 'other-bot')
+    const earlier = await person(tx)
+    const old = await rawToken(tx, P, bot.memberId, 1, { revokedBy: earlier })
+    const live = await rawToken(tx, P, bot.memberId, 1)
+    const expired = await rawToken(tx, P, bot.memberId, 2, { expired: true })
+    const inQ = await rawToken(tx, Q, added.value.memberId, 1)
+    const others = await rawToken(tx, P, other.memberId, 1)
+    await tx.execute(dsql`update public.projects set archived_at = now() where id = ${Q.id}`)
+    return { owner, P, Q, bot, other, earlier, old, live, expired, inQ, others, qMemberId: added.value.memberId }
+  }
+
+  it('revokes every unrevoked token of the agent in every project, archived projects and expired tokens included, and touches nothing else', async () => {
+    await inRollback(async (tx) => {
+      const w = await world(tx)
+      const before = await tokenRow(tx, w.old.id)
+      expect(await disableUser(tx, { id: w.owner }, w.bot.userId)).toEqual({ ok: true, value: { changed: true } })
+      const [user] = await tx.select().from(schema.users).where(eq(schema.users.id, w.bot.userId))
+      for (const t of [w.live, w.expired, w.inQ]) {
+        const r = await tokenRow(tx, t.id)
+        expect(r.revokedAt, 'revoked_at is the disable\'s time').toEqual(user!.disabledAt)
+        expect(r.revokedByUserId).toBe(w.owner)
+      }
+      // The one revoked earlier keeps its own time and person.
+      const after = await tokenRow(tx, w.old.id)
+      expect(after.revokedAt).toEqual(before.revokedAt)
+      expect(after.revokedByUserId).toBe(w.earlier)
+      // Another agent's token is untouched.
+      const o = await tokenRow(tx, w.others.id)
+      expect(o.revokedAt).toBeNull()
+      expect(o.revokedByUserId).toBeNull()
+    })
+  })
+
+  it('writes user.disable, then one token.revoke per revoked token with its project and via, and no secret', async () => {
+    await inRollback(async (tx) => {
+      const w = await world(tx)
+      expect(await disableUser(tx, { id: w.owner }, w.bot.userId)).toMatchObject({ ok: true })
+      const all = await tx.select().from(schema.auditLog).where(and(eq(schema.auditLog.actorUserId, w.owner), SINCE_START))
+      const disables = all.filter((r) => r.action === 'user.disable')
+      expect(disables).toHaveLength(1)
+      expect(disables[0]).toMatchObject({ targetType: 'user', targetId: w.bot.userId, projectId: null, details: { handle: 'tok-bot' } })
+      expect(disables[0]!.details).toEqual({ handle: 'tok-bot' })
+      // Created at the same instant (one transaction), so compare in the documented order: project id, then token id.
+      const revokes = all.filter((r) => r.action === 'token.revoke').sort((a, b) => (a.projectId! + a.targetId!).localeCompare(b.projectId! + b.targetId!))
+      const expected = [
+        { t: w.live, p: w.P, member: w.bot.memberId },
+        { t: w.expired, p: w.P, member: w.bot.memberId },
+        { t: w.inQ, p: w.Q, member: w.qMemberId },
+      ]
+        .map((e) => ({
+          action: 'token.revoke',
+          actorUserId: w.owner,
+          targetType: 'agent_token',
+          targetId: e.t.id,
+          projectId: e.p.id,
+          details: { memberId: e.member, userId: w.bot.userId, handle: 'tok-bot', label: e.t === w.inQ ? 'raw 1' : e.t === w.live ? 'raw 1' : 'raw 2', prefix: e.t.token.slice(0, 12), via: 'user.disable' },
+        }))
+        .sort((a, b) => (a.projectId + a.targetId).localeCompare(b.projectId + b.targetId))
+      expect(revokes.map(({ action, actorUserId, targetType, targetId, projectId, details }) => ({ action, actorUserId, targetType, targetId, projectId, details }))).toEqual(expected)
+      // Nothing for the one already revoked or for the other agent's.
+      expect(revokes.map((r) => r.targetId)).not.toContain(w.old.id)
+      expect(revokes.map((r) => r.targetId)).not.toContain(w.others.id)
+      // No audit row holds a token or its hash.
+      const text = JSON.stringify(all)
+      for (const t of [w.live, w.expired, w.inQ, w.old, w.others]) {
+        expect(text).not.toContain(t.token)
+        expect(text).not.toContain(t.hash)
+      }
+    })
+  })
+
+  it('enabling brings nothing back: every token stays revoked and user.enable is the only new audit row', async () => {
+    await inRollback(async (tx) => {
+      const w = await world(tx)
+      await disableUser(tx, { id: w.owner }, w.bot.userId)
+      const revoked = [w.live, w.expired, w.inQ, w.old]
+      const snapshot = await Promise.all(revoked.map((t) => tokenRow(tx, t.id)))
+      const auditBefore = (await tx.select().from(schema.auditLog).where(SINCE_START)).length
+      expect(await enableUser(tx, { id: w.owner }, w.bot.userId)).toEqual({ ok: true, value: { changed: true } })
+      expect(await Promise.all(revoked.map((t) => tokenRow(tx, t.id)))).toEqual(snapshot)
+      for (const r of snapshot) expect(r.revokedAt).not.toBeNull()
+      const auditAfter = await tx.select().from(schema.auditLog).where(SINCE_START)
+      expect(auditAfter).toHaveLength(auditBefore + 1)
+      expect(auditAfter.filter((r) => r.action === 'user.enable')).toHaveLength(1)
+    })
+  })
+
+  it('an agent already disabled: changed false, no audit row, and a token row left from before this release stays as it was', async () => {
+    await inRollback(async (tx) => {
+      const owner = await person(tx, { owner: true })
+      const P = await tokenBoard(tx, owner)
+      const bot = await addBot(tx, P)
+      await tx.execute(dsql`update public.users set disabled_at = now() where id = ${bot.userId}`)
+      const left = await rawToken(tx, P, bot.memberId, 1)
+      expect(await disableUser(tx, { id: owner }, bot.userId)).toEqual({ ok: true, value: { changed: false } })
+      expect((await tokenRow(tx, left.id)).revokedAt).toBeNull()
+      expect(await auditRows(tx, 'user.disable')).toHaveLength(0)
+      expect(await auditRows(tx, 'token.revoke')).toHaveLength(0)
+    })
+  })
+
+  it('a person (the owner) is not-an-agent and nothing is written', async () => {
+    await inRollback(async (tx) => {
+      const owner = await person(tx, { owner: true })
+      expect(await disableUser(tx, { id: owner }, owner)).toEqual({ ok: false, reason: 'not-an-agent' })
+      expect(await auditRows(tx, 'user.disable')).toHaveLength(0)
+      expect(await auditRows(tx, 'token.revoke')).toHaveLength(0)
+    })
+  })
+
+  it('an agent with no token: only user.disable is written', async () => {
+    await inRollback(async (tx) => {
+      const owner = await person(tx, { owner: true })
+      const P = await tokenBoard(tx, owner)
+      const bot = await addBot(tx, P)
+      expect(await disableUser(tx, { id: owner }, bot.userId)).toEqual({ ok: true, value: { changed: true } })
+      expect(await auditRows(tx, 'user.disable')).toHaveLength(1)
+      expect(await auditRows(tx, 'token.revoke')).toHaveLength(0)
+    })
+  })
+
+  it('a token.revoke audit row that fails leaves the agent enabled, every token unrevoked and no audit row', async () => {
+    await inRollback(async (tx) => {
+      const owner = await person(tx, { owner: true })
+      const P = await tokenBoard(tx, owner)
+      const bot = await addBot(tx, P)
+      const t = await mint(tx, P, bot.memberId)
+      await tx.execute(
+        dsql.raw(`
+        create function public.members_fail_revoke() returns trigger language plpgsql as $$
+        begin raise exception 'forced failure'; end $$;
+        create trigger members_fail_revoke before insert on public.audit_log
+          for each row when (new.action = 'token.revoke') execute function public.members_fail_revoke();`),
+      )
+      // The failing statement sits in a savepoint, so the test's own transaction can go on and look at what the failure left.
+      await expect(tx.transaction((inner) => disableUser(inner, { id: owner }, bot.userId))).rejects.toThrow()
+      const [u] = await tx.select().from(schema.users).where(eq(schema.users.id, bot.userId))
+      expect(u!.disabledAt).toBeNull()
+      expect((await tokenRow(tx, t.tokenId)).revokedAt).toBeNull()
+      expect(await auditRows(tx, 'user.disable')).toHaveLength(0)
+      expect(await auditRows(tx, 'token.revoke')).toHaveLength(0)
     })
   })
 })

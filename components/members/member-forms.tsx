@@ -326,7 +326,7 @@ function AgentStateBody({
     <>
       {disabled ? (
         <form ref={eFormRef} action={e.formAction} onSubmit={e.onSubmit} className="ao-member-enable">
-          <p>Enabling applies in every project the agent belongs to.</p>
+          <p>Enabling applies in every project the agent belongs to. Its old tokens stay revoked: create a new one where it needs one.</p>
           <div>
             <Button type="submit" disabled={e.pending}>
               Enable
@@ -338,7 +338,7 @@ function AgentStateBody({
         <Panel summary="Disable" name={name} states={[d.state]} openOnSuccess={false}>
           <form ref={dFormRef} action={d.formAction} onSubmit={d.onSubmit} className="ao-disclosure-body flex flex-col gap-3">
             <p dir="auto" className="wrap-anywhere">
-              Disable {name}? This applies in every project the agent belongs to, and it cannot be added to a project while it is disabled.
+              Disable {name}? This applies in every project the agent belongs to: its tokens are revoked everywhere, and enabling it again does not bring them back. It cannot be added to a project while it is disabled.
             </p>
             <div>
               <Button type="submit" data-variant="destructive" disabled={d.pending}>

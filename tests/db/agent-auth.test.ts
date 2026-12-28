@@ -8,7 +8,7 @@ import { unauthorizedResponse, unavailableResponse } from '@/lib/agent-auth/resp
 import { generateToken, hashToken } from '@/lib/agent-auth/token'
 import * as schema from '@/lib/db/schema'
 import { createAgentToken } from '@/lib/agent-tokens/data'
-import { addExistingUser } from '@/lib/members/data'
+import { addExistingUser, disableUser, enableUser } from '@/lib/members/data'
 import { createProject } from '@/lib/projects/data'
 import { addBot, board, mint } from './agent-tokens-support'
 import { sql, uniq } from './helpers'
@@ -179,7 +179,7 @@ describe('authenticateToken: every failure is the same 401', () => {
     })
   })
 
-  it('a disabled agent, and the same token works again once the agent is enabled', async () => {
+  it('a disabled user row is refused and the authentication does not revoke by itself: the same token works once the row is enabled (set by SQL)', async () => {
     await inRollback(async (tx) => {
       const b = await board(tx)
       const bot = await addBot(tx, b)
@@ -188,6 +188,22 @@ describe('authenticateToken: every failure is the same 401', () => {
       await expectUnauthorized(tx, request({ authorization: bearer(token) }), 'disabled agent')
       await tx.update(schema.users).set({ disabledAt: null }).where(eq(schema.users.id, bot.userId))
       expect((await authenticateToken(tx, bearer(token))).ok).toBe(true)
+    })
+  })
+
+  it('disableUser then enableUser: the token stays refused, because disabling revoked it (decision 56)', async () => {
+    await inRollback(async (tx) => {
+      const b = await board(tx)
+      const bot = await addBot(tx, b)
+      const token = track((await mint(tx, b, bot.memberId)).token.reveal())
+      expect((await authenticateToken(tx, bearer(token))).ok).toBe(true)
+      expect(await disableUser(tx, { id: b.owner }, bot.userId)).toEqual({ ok: true, value: { changed: true } })
+      await expectUnauthorized(tx, request({ authorization: bearer(token) }), 'disabled agent, token revoked')
+      expect(await enableUser(tx, { id: b.owner }, bot.userId)).toEqual({ ok: true, value: { changed: true } })
+      await expectUnauthorized(tx, request({ authorization: bearer(token) }), 'enabled again, the token is still revoked')
+      // A token made after the enable works.
+      const fresh = track((await mint(tx, b, bot.memberId)).token.reveal())
+      expect((await authenticateToken(tx, bearer(fresh))).ok).toBe(true)
     })
   })
 

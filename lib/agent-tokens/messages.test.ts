@@ -22,7 +22,9 @@ describe('tokenRefusalMessage', () => {
   it('the sentences that replace the form say why and what to do', () => {
     expect(MAX_ACTIVE_TOKENS).toBe(2)
     expect(LIMIT_SENTENCE).toBe('This agent has two active tokens, the most allowed. Revoke one to create another.')
-    expect(DISABLED_SENTENCE).toContain('Enable it to create one')
+    expect(DISABLED_SENTENCE).toBe(
+      'This agent is disabled, so it cannot get a new token. Disabling revoked its tokens, and enabling it does not bring them back. Enable it, then create a new one.',
+    )
     expect(SHOWING_SENTENCE).toContain('choose Done')
   })
 })

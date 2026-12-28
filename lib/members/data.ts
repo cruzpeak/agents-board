@@ -1,6 +1,7 @@
 import 'server-only'
 import { and, asc, eq, inArray, isNull, notExists, sql } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
+import { revokeTokensOfUser } from '@/lib/agent-tokens/revoke-all'
 import { writeAudit } from '@/lib/audit'
 import type { Db, Tx } from '@/lib/db/types'
 import { projectMemberRoles, projectMembers, projectRoles, projects, users } from '@/lib/db/schema'
@@ -496,7 +497,9 @@ export async function setMemberRoles(
  * 2. lock the user row (`for no key update`); 3. refuse anything that is not an agent; an
  * already disabled agent stops here; 4. lock, in one statement ordered by id, every active
  * project where it is an approver; 5. refuse when it is the last enabled person approver of any of
- * them (never true for an agent: it does not count, so this cannot refuse today); 6. set `disabled_at`; 7. audit `user.disable`.
+ * them (never true for an agent: it does not count, so this cannot refuse today); 6. set `disabled_at`; 7. audit `user.disable`;
+ * 8. revoke every token of the agent that is not revoked, in every project (archived ones and expired tokens included), with one
+ * `token.revoke` audit row each (decision 56). `enableUser` brings none back.
  */
 export async function disableUser(db: Db, actor: Actor, rawUserId: string): Promise<Result<{ changed: boolean }>> {
   const me = await activeActor(db, actor.id)
@@ -555,6 +558,9 @@ export async function disableUser(db: Db, actor: Actor, rawUserId: string): Prom
       targetId: userId,
       details: { handle: target.value.handle },
     })
+    // Decision 56: disabling revokes every token of the agent, everywhere. After the user row and the project locks (user ->
+    // projects -> tokens), in this transaction, so nothing of it survives a rollback and no token survives a committed disable.
+    await revokeTokensOfUser(tx, { actorId: actor.id, userId, handle: target.value.handle })
     return { ok: true, value: { changed: true } }
   })
 }

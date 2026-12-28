@@ -77,7 +77,7 @@ describe('the Tokens panel (server render)', () => {
 
   it('a disabled agent gets the disabled sentence instead of the form, and can still revoke', () => {
     const html = render({ disabled: true, tokens: [row(1)] })
-    expect(html).toContain('This agent is disabled, so it cannot get a new token. Enable it to create one.')
+    expect(html).toContain('This agent is disabled, so it cannot get a new token. Disabling revoked its tokens, and enabling it does not bring them back. Enable it, then create a new one.')
     expect(html).not.toContain('Create token')
     expect(html).toContain('Confirm revoke')
   })

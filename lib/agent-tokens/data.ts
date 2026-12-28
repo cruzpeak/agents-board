@@ -6,6 +6,7 @@ import type { Db, Tx } from '@/lib/db/types'
 import { agentTokens, projectMembers, projects, users } from '@/lib/db/schema'
 import { activeActor, dbFailure, type Actor } from '@/lib/projects/data'
 import { MAX_ACTIVE_TOKENS } from './limits'
+import { TOKEN_REVOKE } from './revoke-all'
 import { parseCreateTokenFields, parseId, parseSlug, type FieldErrors } from './input'
 
 // The owner's side of agent tokens: create, list and revoke. Pure data functions, same conventions as
@@ -19,7 +20,8 @@ import { parseCreateTokenFields, parseId, parseSlug, type FieldErrors } from './
 // serialised per project. The unique index on (member, slot) is the backstop for the count of two.
 
 export const TOKEN_CREATE = 'token.create'
-export const TOKEN_REVOKE = 'token.revoke'
+// `TOKEN_REVOKE` lives in ./revoke-all.ts (disableUser writes it too); re-exported here for the callers that import it from this file.
+export { TOKEN_REVOKE }
 
 // The limit lives in limits.ts so the screen can read it in the browser; it is re-exported here.
 export { MAX_ACTIVE_TOKENS }
@@ -228,7 +230,7 @@ export async function listAgentTokens(db: Db, actor: Actor, rawSlug: string): Pr
  * Revokes a token, in one transaction: 1. re-check the actor; 2. lock the project row (not archived); 3. lock the token row,
  * which must belong to this project (a token of another project is `not-found`); 4. an already revoked token stops here
  * (`changed: false`, nothing written); 5. set `revoked_at` and `revoked_by_user_id`; 6. audit `token.revoke`. It works for a
- * disabled agent's token too: the owner can always stop a token. It takes effect on the agent's next request.
+ * disabled agent's token too: the owner can always stop a token (a token left over from before decision 56, when disabling began to revoke every token, is the case that remains). It takes effect on the agent's next request.
  */
 export async function revokeAgentToken(
   db: Db,

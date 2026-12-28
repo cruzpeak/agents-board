@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import * as schema from '@/lib/db/schema'
 import { HANDLE_ROLE_KEY_LOCK } from '@/lib/members/handles'
 import { addAgent, addExistingUser, disableUser, setMemberRoles } from '@/lib/members/data'
+import { createAgentToken, revokeAgentToken } from '@/lib/agent-tokens/data'
 import { createProject } from '@/lib/projects/data'
 import { createThrowawayDatabase, type Throwaway } from './throwaway'
 
@@ -291,6 +292,83 @@ describe('races between real connections', () => {
     const [row] = await admin<{ n: number }[]>`select count(*)::int as n from public.project_members where project_id = ${target.id} and user_id = ${a.userId}`
     expect(row!.n).toBe(0)
   })
+
+  it('disableUser against createAgentToken for the same agent, both orders: no unrevoked token survives; a token made first is revoked by the disable (decision 56, 10 rounds)', async () => {
+    const seen = { createFirst: 0, disableFirst: 0 }
+    const drop = await slowAudit(`new.action in ('user.disable', 'token.create')`, 0.05)
+    try {
+      for (let round = 0; round < 10; round++) {
+        const p = await proj()
+        const a = await agentIn(p, ['developer'])
+        const memberId = a.memberId
+        const first = round % 2 === 0
+        const create = () => createAgentToken(dbs[1]!, { id: owner }, p.slug, memberId, { label: `r${round}` })
+        const disable = () => disableUser(dbs[0]!, { id: owner }, a.userId)
+        const [d, c] = await Promise.all([first ? disable() : sleep(25).then(disable), first ? sleep(25).then(create) : create()])
+        expect(JSON.stringify([d, c.ok ? 'created' : c]), `round ${round}`).not.toMatch(/40P01|23505/)
+        expect(d).toMatchObject({ ok: true })
+        const unrevoked = await admin<{ n: number }[]>`select count(*)::int as n from public.agent_tokens where member_id = ${memberId} and revoked_at is null`
+        expect(unrevoked[0]!.n, `round ${round}: a token survived the disable`).toBe(0)
+        const made = c.ok
+        const revokes = await admin<{ details: Record<string, unknown> }[]>`select details from public.audit_log where action = 'token.revoke' and project_id = ${p.id}`
+        if (made) {
+          // The create committed first: the disable revoked the new token, with a row that says so.
+          seen.createFirst += 1
+          expect(revokes.map((r) => r.details.via)).toEqual(['user.disable'])
+        } else {
+          seen.disableFirst += 1
+          expect(c).toMatchObject({ ok: false, reason: 'user-disabled' })
+          expect(revokes).toHaveLength(0)
+        }
+      }
+    } finally {
+      await drop()
+    }
+    process.stdout.write(`disable against create over 10 rounds: ${JSON.stringify(seen)}\n`)
+    expect(seen.createFirst).toBeGreaterThan(0)
+    expect(seen.disableFirst).toBeGreaterThan(0)
+  }, 120_000)
+
+  it('disableUser against revokeAgentToken of the same token, both orders: exactly one token.revoke row, its via and revoker match the winner (10 rounds)', async () => {
+    const seen = { revokeFirst: 0, disableFirst: 0 }
+    // Only the token.revoke row sleeps: in the disable it comes after the token UPDATE, so the disable holds the token row through the sleep.
+    const drop = await slowAudit(`new.action = 'token.revoke'`, 0.05)
+    try {
+      for (let round = 0; round < 10; round++) {
+        const p = await proj()
+        const a = await agentIn(p, ['developer'])
+        const t = await createAgentToken(adminDb, { id: owner }, p.slug, a.memberId, { label: 'race' })
+        if (!t.ok) throw new Error('token')
+        const tokenId = t.value.tokenId
+        const revoke = () => revokeAgentToken(dbs[1]!, { id: owner }, p.slug, tokenId)
+        const disable = () => disableUser(dbs[0]!, { id: owner }, a.userId)
+        const first = round % 2 === 0
+        const [d, r] = await Promise.all([first ? disable() : sleep(25).then(disable), first ? sleep(25).then(revoke) : revoke()])
+        expect(JSON.stringify([d, r]), `round ${round}`).not.toMatch(/40P01|23505/)
+        expect(d).toEqual({ ok: true, value: { changed: true } })
+        if (!r.ok) throw new Error(`revoke refused: ${r.reason}`)
+        const rows = await admin<{ details: Record<string, unknown>; actor_user_id: string }[]>`select details, actor_user_id from public.audit_log where action = 'token.revoke' and target_id = ${tokenId}`
+        expect(rows, `round ${round}`).toHaveLength(1)
+        const [tok] = await admin<{ revoked_by_user_id: string }[]>`select revoked_by_user_id from public.agent_tokens where id = ${tokenId}`
+        expect(tok!.revoked_by_user_id).toBe(rows[0]!.actor_user_id)
+        const disabledWon = 'via' in rows[0]!.details
+        if (disabledWon) {
+          seen.disableFirst += 1
+          expect(rows[0]!.details.via).toBe('user.disable')
+          // The revoke that came second found it revoked.
+          expect(r.value.changed).toBe(false)
+        } else {
+          seen.revokeFirst += 1
+          expect(r.value.changed).toBe(true)
+        }
+      }
+    } finally {
+      await drop()
+    }
+    process.stdout.write(`disable against revoke over 10 rounds: ${JSON.stringify(seen)}\n`)
+    expect(seen.revokeFirst).toBeGreaterThan(0)
+    expect(seen.disableFirst).toBeGreaterThan(0)
+  }, 120_000)
 
   it('two addAgent calls with the same handle: one succeeds, the other gets the handle error', async () => {
     const p = await proj()
