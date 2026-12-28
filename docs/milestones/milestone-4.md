@@ -26,7 +26,7 @@ This is the plan for the owner to approve. It starts when milestone 3 is closed 
 | A8d | Paging, a byte budget and a time limit for the API's reads (added after the reviews of A6 to A8) | Merged (#67) |
 | A8e | A notice to the asker when someone else withdraws their question or Decision (decision 49) | Merged (#68) |
 | A9 | The owner's inbox screen | Merged (agents-office #69; brought into agents-board by #1) |
-| A9b | The board, the Decisions page and the inbox refresh while open | Pull request #PRNUM, in review |
+| A9b | The board, the Decisions page and the inbox refresh while open | Pull request #6, in review |
 | A10, A11, A12 | | Not started |
 
 Pull request numbers up to #71 are agents-office numbers; agents-board's start again at #1.
