@@ -3,8 +3,8 @@ import { afterAll, describe, expect, it } from 'vitest'
 import * as schema from '@/lib/db/schema'
 import { approveCard, archiveCard, editCard, sendBackCard, unarchiveCard } from '@/lib/cards/data'
 import { setMemberRoles } from '@/lib/members/data'
-import { dismissNotification, listInbox } from '@/lib/notifications/data'
-import { answerQuestion, askQuestion, pickOption, postComment, removeEntryText, withdrawQuestion } from '@/lib/threads/data'
+import { countInbox, dismissNotification, listInbox } from '@/lib/notifications/data'
+import { answerQuestion, askQuestion, pickOption, postComment, removeEntryText, withdrawDecision, withdrawQuestion } from '@/lib/threads/data'
 import { decide } from './decisions-support'
 import { sql } from './helpers'
 import { HANDOFF, api, nworld, notes, open, tokens, type NWorld } from './notifications-support'
@@ -167,7 +167,7 @@ describe('a withdrawn item (task A8e)', () => {
     })
   })
 
-  it('removing the text of the withdrawn question closes the open item as obsolete; a dismissed one stays dismissed', async () => {
+  it('removing the text of the withdrawn question keeps the open withdrawn item open (decision 55); a dismissed one stays dismissed', async () => {
     await inRollback(async (tx) => {
       const w = await nworld(tx)
       const q1 = await withdrawnQuestion(tx, w, w.card, 'First')
@@ -175,11 +175,12 @@ describe('a withdrawn item (task A8e)', () => {
       expect(await dismissNotification(tx, { id: w.dev.id }, w.slug, w.card, q2)).toMatchObject({ ok: true, value: { changed: true } })
       expect((await removeEntryText(tx, O(w), w.slug, w.card, q1)).ok).toBe(true)
       expect((await removeEntryText(tx, O(w), w.slug, w.card, q2)).ok).toBe(true)
-      expect((await notes(tx, w)).filter((r) => r.who === 'dev').map((r) => `${r.entry}:${r.closed}`)).toEqual([`${q1}:obsolete`, `${q2}:dismissed`])
+      // Decision 55: removing the text never closes a `withdrawn` item; before, the open one closed as obsolete.
+      expect((await notes(tx, w)).filter((r) => r.who === 'dev').map((r) => `${r.entry}:${r.closed}`)).toEqual([`${q1}:null`, `${q2}:dismissed`])
     })
   })
 
-  it('removing the text of an OPEN question writes no withdrawn item (default of question Q1): every item of the entry is obsolete', async () => {
+  it('removing the text of an agent\'s open question and open Decision tells the asker: one open withdrawn item each, no role; every other item is obsolete (decision 55)', async () => {
     await inRollback(async (tx) => {
       const w = await nworld(tx)
       const q = await askQuestion(tx, { id: w.dev.id }, w.slug, w.card, { body: 'Open', toUserId: w.grok.id })
@@ -187,7 +188,88 @@ describe('a withdrawn item (task A8e)', () => {
       const d = await decide(tx, w, w.card, { context: `deciding @${w.grok.handle}` }, { id: w.dev.id })
       expect((await removeEntryText(tx, O(w), w.slug, w.card, q.value.entry)).ok).toBe(true)
       expect((await removeEntryText(tx, O(w), w.slug, w.card, d)).ok).toBe(true)
-      expect((await notes(tx, w)).map((r) => `${r.who}:${r.cause}:${r.closed}`)).toEqual(['grok:question:obsolete', 'grok:tag:obsolete'])
+      expect((await notes(tx, w)).map((r) => `${r.who}:${r.entry === d ? 'decision' : 'question'}:${r.cause}:${r.via}:${r.closed}`)).toEqual([
+        'dev:question:withdrawn:null:null',
+        'grok:question:question:null:obsolete',
+        'dev:decision:withdrawn:null:null',
+        'grok:decision:tag:null:obsolete',
+      ])
+    })
+  })
+
+  it('the owner removing the text of his own open question and Decision tells nobody', async () => {
+    await inRollback(async (tx) => {
+      const w = await nworld(tx)
+      const q = await ask(tx, w, w.card, { toUserId: w.grok.id })
+      const d = await decide(tx, w, w.card)
+      expect((await removeEntryText(tx, O(w), w.slug, w.card, q)).ok).toBe(true)
+      expect((await removeEntryText(tx, O(w), w.slug, w.card, d)).ok).toBe(true)
+      expect((await notes(tx, w)).filter((r) => r.cause === 'withdrawn')).toEqual([])
+    })
+  })
+
+  it('removing the text of an answered question, a picked Decision, a Decision withdrawn earlier, a comment and a handoff writes no withdrawn row (decision 55)', async () => {
+    await inRollback(async (tx) => {
+      const w = await nworld(tx)
+      const count = async () => (await notes(tx, w)).filter((r) => r.cause === 'withdrawn').length
+      const answered = await askQuestion(tx, { id: w.dev.id }, w.slug, w.card, { body: 'Answered', toUserId: w.owner })
+      if (!answered.ok) throw new Error('ask')
+      expect((await answerQuestion(tx, O(w), w.slug, w.card, { question: answered.value.entry, body: 'Yes' })).ok).toBe(true)
+      const picked = await decide(tx, w, w.card, {}, { id: w.dev.id })
+      expect((await pickOption(tx, O(w), w.slug, w.card, { decision: picked, option: 1 })).ok).toBe(true)
+      const early = await decide(tx, w, w.card, {}, { id: w.dev.id })
+      expect((await withdrawDecision(tx, O(w), w.slug, w.card, early)).ok).toBe(true)
+      const comment = await postComment(tx, O(w), w.slug, w.card, { body: 'A comment' })
+      if (!comment.ok) throw new Error('comment')
+      const n = await mk(tx, w, 'backlog')
+      expect(await mv(tx, w, n, { to: 'refining', note: 'Please refine' })).toMatchObject({ ok: true })
+      const handoff = (await entriesOf(tx, w, n)).filter((e) => e.kind === 'handoff').at(-1)!.number
+      // The withdrawn Decision wrote its own row; count before and after each removal.
+      const before = await count()
+      expect(before).toBe(1)
+      for (const [card, entry] of [
+        [w.card, answered.value.entry],
+        [w.card, picked],
+        [w.card, early],
+        [w.card, comment.value.entry],
+        [n, handoff],
+      ] as const) {
+        expect((await removeEntryText(tx, O(w), w.slug, card, entry)).ok, `entry ${entry}`).toBe(true)
+        expect(await count(), `entry ${entry}`).toBe(before)
+      }
+    })
+  })
+
+  it('a disabled asker is not told, and is not told after it is enabled again (no backfill)', async () => {
+    await inRollback(async (tx) => {
+      const w = await nworld(tx)
+      const q = await askQuestion(tx, { id: w.dev.id }, w.slug, w.card, { body: 'Open', toUserId: w.grok.id })
+      if (!q.ok) throw new Error('ask')
+      await tx.execute(dsql`update public.users set disabled_at = now() where id = ${w.dev.id}`)
+      expect((await removeEntryText(tx, O(w), w.slug, w.card, q.value.entry)).ok).toBe(true)
+      expect((await notes(tx, w)).filter((r) => r.cause === 'withdrawn')).toEqual([])
+      await tx.execute(dsql`update public.users set disabled_at = null where id = ${w.dev.id}`)
+      expect((await notes(tx, w)).filter((r) => r.cause === 'withdrawn')).toEqual([])
+      expect((await inbox(tx, w, w.dev)).items).toEqual([])
+    })
+  })
+
+  it('on an archived card the item is written and hidden (not listed, not counted, dismiss is not-found) and shows when the card is restored (decision 55)', async () => {
+    await inRollback(async (tx) => {
+      const w = await nworld(tx)
+      const q = await askQuestion(tx, { id: w.dev.id }, w.slug, w.card, { body: 'Open', toUserId: w.grok.id })
+      if (!q.ok) throw new Error('ask')
+      expect((await archiveCard(tx, O(w), w.slug, w.card)).ok).toBe(true)
+      expect((await removeEntryText(tx, O(w), w.slug, w.card, q.value.entry)).ok).toBe(true)
+      expect((await notes(tx, w)).filter((r) => r.who === 'dev').map((r) => `${r.cause}:${r.closed}`)).toEqual(['withdrawn:null'])
+      expect(await inbox(tx, w, w.dev)).toMatchObject({ openCount: 0, items: [] })
+      expect(await countInbox(tx, w.dev.id, w.id)).toEqual({ count: 0, capped: false })
+      expect(await dismissNotification(tx, { id: w.dev.id }, w.slug, w.card, q.value.entry)).toEqual({ ok: false, reason: 'not-found' })
+      expect((await unarchiveCard(tx, O(w), w.slug, w.card)).ok).toBe(true)
+      expect(await inbox(tx, w, w.dev)).toMatchObject({
+        openCount: 1,
+        items: [{ cause: 'withdrawn', entry: { number: q.value.entry }, withdrawnBy: { id: w.owner } }],
+      })
     })
   })
 })

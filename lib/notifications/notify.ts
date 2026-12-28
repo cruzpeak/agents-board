@@ -24,18 +24,11 @@ import { viaRoleVisible } from './visibility'
 // This file imports nothing of lib/cards/data, lib/threads/data or ./data (a test checks): the card and thread writers import it.
 
 /**
- * Policy switches, each in one place (the owner's settled answers, `docs/product/decisions.md`, decisions 46 to 49; specs/features/threads.md "Notifications").
+ * Policy switch (the owner's settled answers, `docs/product/decisions.md`, decisions 46 to 49 and 55; specs/features/threads.md "Notifications").
  * Decision 48: creating a card is a handoff into the first stage, so the holders of that stage's acting role get an item. Set to false
  * and a creation notifies nobody; later moves still do. The creation is still told apart from a move by its `kind`.
  */
 export const NOTIFY_ON_CREATE = true
-/**
- * Decision 49, the owner's open question Q1 (pending): removing the text of an open question or Decision withdraws it in the same
- * update. False: the asker gets no `withdrawn` item for that (the entry's text is gone, and the rule is that no item points at an
- * entry whose text was removed). True: it does, and the item survives (it is written after the entry's items are closed), showing
- * only that the entry was withdrawn and by whom, never the text. A withdrawal by `withdrawQuestion` or `withdrawDecision` always tells.
- */
-export const NOTIFY_WITHDRAWN_ON_TEXT_REMOVAL = false
 
 export type NotifyTarget =
   | { cause: NotificationCause; userId: string } // addressed, tagged by handle, or the asker
@@ -232,10 +225,18 @@ export async function closeHandoffItems(tx: Tx, c: { projectId: string; cardId: 
     )
 }
 
-/** Closes every open item of an entry whose text was removed: `obsolete`. */
+/**
+ * Closes every open item of an entry whose text was removed, except a `withdrawn` item (decision 55): the asker told of the
+ * withdrawal keeps it until it dismisses it. The item holds no text. Every other cause: `obsolete`.
+ */
 export async function closeEntryItems(tx: Tx, e: { cardId: string; entryId: string }): Promise<void> {
   await tx
     .update(notifications)
     .set({ closedAt: sql`now()`, closedHow: 'obsolete' })
-    .where(and(eq(notifications.cardId, e.cardId), eq(notifications.entryId, e.entryId), isNull(notifications.closedAt)))
+    .where(and(
+        eq(notifications.cardId, e.cardId),
+        eq(notifications.entryId, e.entryId),
+        not(eq(notifications.cause, 'withdrawn')),
+        isNull(notifications.closedAt),
+      ))
 }

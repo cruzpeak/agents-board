@@ -3,7 +3,7 @@ import { afterAll, describe, expect, it } from 'vitest'
 import * as schema from '@/lib/db/schema'
 import { archiveCard, createCard, unarchiveCard } from '@/lib/cards/data'
 import { countInbox, dismissNotification, listInbox, openInboxWhere, type InboxCursor } from '@/lib/notifications/data'
-import { answerQuestion, askQuestion, pickOption, postComment, withdrawDecision, withdrawQuestion } from '@/lib/threads/data'
+import { answerQuestion, askQuestion, pickOption, postComment, removeEntryText, withdrawDecision, withdrawQuestion } from '@/lib/threads/data'
 import { auditsOf } from './agent-api-support'
 import { decide } from './decisions-support'
 import { sql } from './helpers'
@@ -285,6 +285,29 @@ describe('a withdrawn item in the inbox (task A8e)', () => {
       expect(r.items.filter((i) => i.cause !== 'withdrawn').map((i) => i.withdrawnBy)).toEqual([null, null, null])
       // `at` is the item's own time, the entry's `at` is when it was asked (both inside one transaction here: equal or ordered).
       expect(item.at.getTime()).toBeGreaterThanOrEqual(item.entry.at.getTime())
+    })
+  })
+
+  it('after the owner removes the text of an open question, the asker lists a withdrawn item that carries none of the removed text (decision 55)', async () => {
+    await inRollback(async (tx) => {
+      const w = await nworld(tx)
+      const secret = 'secret-removed-text-1'
+      const q = await askQuestion(tx, { id: w.dev.id }, w.slug, w.card, { body: secret, toUserId: w.grok.id })
+      if (!q.ok) throw new Error('ask')
+      expect((await removeEntryText(tx, O(w), w.slug, w.card, q.value.entry)).ok).toBe(true)
+      const r = await page(tx, w, w.dev, { limit: 100 })
+      expect(r.items).toHaveLength(1)
+      expect(r.items[0]).toMatchObject({
+        cause: 'withdrawn',
+        card: { number: w.card, title: 'A card' },
+        entry: { number: q.value.entry, kind: 'question', author: { id: w.dev.id } },
+        via: null,
+        youCan: null,
+        withdrawnBy: { id: w.owner },
+      })
+      const bytes = JSON.stringify(r)
+      expect(bytes).not.toContain(secret)
+      expect(bytes).toContain('A card')
     })
   })
 

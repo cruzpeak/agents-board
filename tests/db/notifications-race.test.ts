@@ -13,7 +13,7 @@ import type { Db } from '@/lib/db/types'
 import { addAgent, disableUser, enableUser, setMemberRoles } from '@/lib/members/data'
 import { dismissNotification, listInbox } from '@/lib/notifications/data'
 import { createProject } from '@/lib/projects/data'
-import { answerQuestion, askQuestion, openDecision, pickOption, withdrawDecision, withdrawQuestion } from '@/lib/threads/data'
+import { answerQuestion, askQuestion, openDecision, pickOption, removeEntryText, withdrawDecision, withdrawQuestion } from '@/lib/threads/data'
 import { writeRequest } from './agent-api-support'
 import { createThrowawayDatabase, type Throwaway } from './throwaway'
 
@@ -529,6 +529,88 @@ describe('a withdrawal against the pick that closes the same Decision (task A8e)
     process.stdout.write(`withdrawal against pick over 10 rounds: ${JSON.stringify(seen)}\n`)
     expect(seen.picked).toBeGreaterThan(0)
     expect(seen.withdrawn).toBeGreaterThan(0)
+  }, 120_000)
+})
+
+describe('removing the text against the withdrawal of the same open question (decision 55)', () => {
+  it('both orders: the asker ends with exactly one withdrawn item for it, open (10 rounds)', async () => {
+    const p = await project({ asker: ['developer'], addressee: ['developer'] })
+    const asker = userIdOf(p, 'asker')
+    const drops = [await slowAudit('thread.remove', 0.05), await slowAudit('thread.withdraw', 0.05)]
+    const seen = { removalFirst: 0, withdrawalFirst: 0 }
+    try {
+      for (let round = 0; round < 10; round++) {
+        const asked = await askQuestion(adminDb, { id: asker }, p.slug, p.card, { body: `Round ${round}`, toUserId: userIdOf(p, 'addressee') })
+        if (!asked.ok) throw new Error('could not ask')
+        const m = asked.value.entry
+        const [{ r: removed, ms: removeMs }, { r: withdrew, ms: withdrawMs }] = await Promise.all([
+          wait(round % 2 === 0 ? 0 : 25).then(() => timed(() => value(removeEntryText(dbs[0]!, { id: owner }, p.slug, p.card, m)))),
+          wait(round % 2 === 0 ? 25 : 0).then(() => timed(() => value(withdrawQuestion(dbs[1]!, { id: owner }, p.slug, p.card, m)))),
+        ])
+        expect(Math.max(removeMs, withdrawMs), `round ${round}: the window was not open`).toBeGreaterThanOrEqual(25)
+        expect(JSON.stringify([removed, withdrew]), `round ${round}`).not.toMatch(/REJECTED|40P01|23505/)
+        // The removal always succeeds (it removes the text of a withdrawn question too); the withdrawal succeeds or finds it closed.
+        expect(removed, `round ${round}`).toMatchObject({ ok: true })
+        const withdrewOk = typeof withdrew === 'object' && withdrew.ok
+        if (!withdrewOk) expect(withdrew).toMatchObject({ ok: false, reason: 'already-closed' })
+        if (withdrewOk) seen.withdrawalFirst += 1
+        else seen.removalFirst += 1
+        const rows = (await forEntry(p, m)).filter((r) => r.user_id === asker)
+        expect(rows.map((r) => `${r.cause}:${r.closed_how}`), `round ${round}`).toEqual(['withdrawn:null'])
+        const [closed] = await admin<{ closed_how: string }[]>`select closed_how from public.card_entries where project_id = ${p.projectId} and number = ${m}`
+        expect(closed!.closed_how).toBe('withdrawn')
+      }
+    } finally {
+      for (const d of drops) await d()
+    }
+    process.stdout.write(`removal against withdrawal over 10 rounds: ${JSON.stringify(seen)}\n`)
+    expect(seen.removalFirst).toBeGreaterThan(0)
+    expect(seen.withdrawalFirst).toBeGreaterThan(0)
+  }, 120_000)
+})
+
+describe('removing the text against the answer that closes the same open question (decision 55)', () => {
+  it('either the answer wins (no withdrawn item, the asker has its answer) or the removal wins (exactly one withdrawn item); never both, never neither (10 rounds)', async () => {
+    const p = await project({ asker: ['developer'], addressee: ['developer'] })
+    const token = await tokenOf(p, 'addressee')
+    const asker = userIdOf(p, 'asker')
+    const drops = [await slowAudit('thread.remove', 0.05), await slowAudit('thread.answer', 0.05)]
+    const seen = { answered: 0, removed: 0 }
+    try {
+      for (let round = 0; round < 10; round++) {
+        const asked = await askQuestion(adminDb, { id: asker }, p.slug, p.card, { body: `Round ${round}`, toUserId: userIdOf(p, 'addressee') })
+        if (!asked.ok) throw new Error('could not ask')
+        const m = asked.value.entry
+        const [{ r: removed, ms: removeMs }, { r: api, ms: apiMs }] = await Promise.all([
+          wait(round % 2 === 0 ? 0 : 25).then(() => timed(() => value(removeEntryText(dbs[0]!, { id: owner }, p.slug, p.card, m)))),
+          wait(round % 2 === 0 ? 25 : 0).then(() => timed(() => outcome(answerVia(dbs[1]!, p, token, m, { body: 'An answer' })))),
+        ])
+        expect(Math.max(removeMs, apiMs), `round ${round}: the window was not open`).toBeGreaterThanOrEqual(25)
+        expect(JSON.stringify([removed, statusOf(api)]), `round ${round}`).not.toMatch(/REJECTED|40P01|23505|ERR:/)
+        expect(removed, `round ${round}`).toMatchObject({ ok: true })
+        const apiOk = statusOf(api) === 201
+        if (!apiOk) expect(statusOf(api)).toBe(409)
+        const mine = (await rowsOf(p)).filter((r) => r.user_id === asker)
+        const withdrawnRows = mine.filter((r) => r.cause === 'withdrawn' && r.number === m)
+        const answerRows = mine.filter((r) => r.cause === 'answer')
+        const [row] = await admin<{ closed_how: string }[]>`select closed_how from public.card_entries where project_id = ${p.projectId} and number = ${m}`
+        if (apiOk) {
+          seen.answered += 1
+          expect(row!.closed_how).toBe('answered')
+          expect(withdrawnRows).toHaveLength(0)
+          expect(answerRows.filter((r) => r.number > m && r.closed_how === null).length).toBeGreaterThan(0)
+        } else {
+          seen.removed += 1
+          expect(row!.closed_how).toBe('withdrawn')
+          expect(withdrawnRows.map((r) => r.closed_how)).toEqual([null])
+        }
+      }
+    } finally {
+      for (const d of drops) await d()
+    }
+    process.stdout.write(`removal against answer over 10 rounds: ${JSON.stringify(seen)}\n`)
+    expect(seen.answered).toBeGreaterThan(0)
+    expect(seen.removed).toBeGreaterThan(0)
   }, 120_000)
 })
 
