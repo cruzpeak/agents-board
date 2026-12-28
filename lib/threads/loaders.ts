@@ -5,7 +5,10 @@ import { requireUser } from '@/lib/auth/dal'
 import { getDb } from '@/lib/db/client'
 import { describeDbError, secretsFromUrl } from '@/lib/db/connection'
 import { peekDatabaseUrl } from '@/lib/env'
-import { cardStamp, countDecisionsToPick, listAddressees, listOpenDecisions, loadThread, openHolds } from './data'
+import { withReadTimeout } from '@/lib/db/read-timeout'
+import { STAMP_TIMEOUT_MS } from '@/lib/live/limits'
+import { COUNT_TIMEOUT_MS } from '@/lib/notifications/limits'
+import { cardStamp, countDecisionsToPick, decisionsStamp, listAddressees, listOpenDecisions, loadThread, openHolds, projectStamp } from './data'
 import { HOLDS_SHOWN } from './limits'
 
 // Page loaders: check the signed-in user first, then call the data function.
@@ -44,10 +47,22 @@ export const loadOpenHolds = cache(async (slug: string, number: unknown) => {
   return openHolds(getDb(), user, slug, number, { limit: HOLDS_SHOWN })
 })
 
-/** The stamp of one card (what the open card page polls): whether it changed since it was drawn. */
+/** The stamp of one card, for the card page's render (the poll reads it through `lib/live/loaders.ts`): under the stamp bound. */
 export const loadCardStamp = cache(async (slug: string, number: unknown) => {
   const user = await requireUser()
-  return cardStamp(getDb(), user, slug, number)
+  return withReadTimeout(getDb(), STAMP_TIMEOUT_MS, (db) => cardStamp(db, user, slug, number))
+})
+
+/** The stamp of a project's board, for the board's render (read before the board's own data). Under the stamp bound. */
+export const loadProjectStamp = cache(async (slug: string) => {
+  const user = await requireUser()
+  return withReadTimeout(getDb(), STAMP_TIMEOUT_MS, (db) => projectStamp(db, user, slug))
+})
+
+/** The stamp of the open Decisions the user can see, for the Decisions page's render (read before the list). Under the stamp bound. */
+export const loadDecisionsStamp = cache(async () => {
+  const user = await requireUser()
+  return withReadTimeout(getDb(), STAMP_TIMEOUT_MS, (db) => decisionsStamp(db, user))
 })
 
 /** The open Decisions of every project the user can see, oldest first (the Decisions page). */
@@ -56,10 +71,13 @@ export const loadOpenDecisions = cache(async () => {
   return listOpenDecisions(getDb(), user)
 })
 
-/** How many open Decisions the user can pick, for the header: one indexed count per page render. */
+/**
+ * How many open Decisions the user can pick, for the header: one indexed count per page render, under the same 2 s bound as the Inbox
+ * count (a read that runs longer is cancelled and the header shows no badge, `loadDecisionCountOrZero`).
+ */
 export const loadDecisionCount = cache(async () => {
   const user = await requireUser()
-  return countDecisionsToPick(getDb(), user)
+  return withReadTimeout(getDb(), COUNT_TIMEOUT_MS, (db) => countDecisionsToPick(db, user))
 })
 
 /**

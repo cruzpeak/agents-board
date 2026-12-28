@@ -1,6 +1,8 @@
-import { eq } from 'drizzle-orm'
+import { eq, sql as dsql } from 'drizzle-orm'
 import { afterAll, describe, expect, it } from 'vitest'
 import * as schema from '@/lib/db/schema'
+import { addAgent, disableUser, enableUser, setMemberRoles } from '@/lib/members/data'
+import { backdate, trailOf } from './stamp-support'
 import { archiveCard, blockCard, moveCard, setCardLinks, unarchiveCard, unblockCard } from '@/lib/cards/data'
 import { answerQuestion, askQuestion, cardStamp, postComment, removeEntryText, withdrawQuestion } from '@/lib/threads/data'
 import { sql } from './helpers'
@@ -69,16 +71,65 @@ describe('cardStamp', () => {
     await inRollback(async (tx) => {
       const w = await world(tx)
       const o = O(w)
-      expect((await stampOf(tx, w)).stamp).toBe('1.1.0') // created: version 1, the create handoff m1, nothing closed
+      // The stamp is `version.lastEntry.settled.people` (task A9b): the first three parts are the card's own, the last is the people part.
+      const own = async () => {
+        const r = await stampOf(tx, w)
+        return { stamp: r.stamp.split('.').slice(0, 3).join('.'), lastEntry: r.lastEntry }
+      }
+      expect((await own()).stamp).toBe('1.1.0') // created: version 1, the create handoff m1, nothing closed
       await postComment(tx, o, w.slug, w.card, { body: 'Hi' })
-      expect(await stampOf(tx, w)).toEqual({ stamp: '1.2.0', lastEntry: 2 })
+      expect(await own()).toEqual({ stamp: '1.2.0', lastEntry: 2 })
       await askQuestion(tx, o, w.slug, w.card, { body: 'Which?', toUserId: w.owner })
       await answerQuestion(tx, o, w.slug, w.card, { question: 3, body: 'This' })
-      expect(await stampOf(tx, w)).toEqual({ stamp: '1.4.1', lastEntry: 4 }) // m3 closed
+      expect(await own()).toEqual({ stamp: '1.4.1', lastEntry: 4 }) // m3 closed
       await removeEntryText(tx, o, w.slug, w.card, 2)
-      expect((await stampOf(tx, w)).stamp).toBe('1.4.2')
+      expect((await own()).stamp).toBe('1.4.2')
       await blockCard(tx, o, w.slug, w.card, { reason: 'Waiting' })
       expect((await stampOf(tx, w)).stamp.split('.')[0]).toBe('2')
+      expect((await stampOf(tx, w)).stamp.split('.')[3]).toMatch(/^[0-9a-f]{32}$/)
+    })
+  })
+
+  it('also changes after a member is disabled and enabled, roles are given and taken, an agent is added, and a role or a stage is renamed or archived (decision 54)', async () => {
+    await inRollback(async (tx) => {
+      const w = await world(tx)
+      const o = O(w)
+      const [member] = await tx.select({ id: schema.projectMembers.id }).from(schema.projectMembers).where(eq(schema.projectMembers.userId, w.agent.id))
+      const seen = await trailOf(
+        async () => (await stampOf(tx, w)).stamp,
+        [
+          ['disable', () => disableUser(tx, o, w.agent.id)],
+          ['enable', () => enableUser(tx, o, w.agent.id)],
+          ['role given', () => setMemberRoles(tx, o, w.slug, member!.id, [w.roles.qa!, w.roles.product!])],
+          ['role taken', () => setMemberRoles(tx, o, w.slug, member!.id, [w.roles.qa!])],
+          ['agent added', () => addAgent(tx, o, w.slug, { displayName: 'Newcomer', handle: `new-${Math.random().toString(36).slice(2, 8)}`, agentKind: 'grok', roleIds: [w.roles.developer!] })],
+          ['role renamed', () => tx.execute(dsql`update public.project_roles set name = 'Builder' where id = ${w.roles.developer}`)],
+          ['role archived', () => tx.execute(dsql`update public.project_roles set archived_at = now() where id = ${w.roles.qa}`)],
+          ['stage renamed', () => tx.execute(dsql`update public.project_stages set name = 'Ideas' where project_id = ${w.id} and key = 'backlog'`)],
+          ['stage archived', () => tx.execute(dsql`update public.project_stages set archived_at = now() where project_id = ${w.id} and key = 'refining'`)],
+        ],
+        () => backdate(tx, w),
+      )
+      expect(seen).toHaveLength(9)
+    })
+  })
+
+  it('does not change after the same writes in another project', async () => {
+    await inRollback(async (tx) => {
+      const w = await world(tx)
+      await backdate(tx, w)
+      const before = await stampOf(tx, w)
+      await disableUser(tx, O(w), w.elsewhere.id)
+      await tx.execute(dsql`update public.project_roles set name = 'Other builder' where id = ${w.other.roles.developer}`)
+      await tx.execute(dsql`update public.project_stages set name = 'Elsewhere' where project_id = ${w.other.id} and key = 'backlog'`)
+      expect(await stampOf(tx, w)).toEqual(before)
+    })
+  })
+
+  it('carries no name: the people part is 32 hex characters', async () => {
+    await inRollback(async (tx) => {
+      const w = await world(tx)
+      expect((await stampOf(tx, w)).stamp).toMatch(/^\d+\.\d+\.\d+\.[0-9a-f]{32}$/)
     })
   })
 

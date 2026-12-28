@@ -1,4 +1,5 @@
 import 'server-only'
+import { createHash } from 'node:crypto'
 import { and, asc, desc, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import { writeAudit } from '@/lib/audit'
@@ -23,7 +24,7 @@ import { visibleTo, type Actor } from '@/lib/projects/data'
 import { canAnswerQuestion, canWithdrawQuestion, type ThreadPerson } from '@/lib/threads/data'
 import { parseUuid } from '@/lib/uuid'
 import { isInboxPageCursor, type InboxPageCursor } from './inbox-cursor'
-import { OPEN_COUNT_CAP, inboxLimit } from './limits'
+import { INBOX_PAGE_DEFAULT, OPEN_COUNT_CAP, inboxLimit } from './limits'
 import { viaRoleVisible } from './visibility'
 
 // Reading a member's inbox and dismissing an item (specs/features/threads.md, "Notifications"). Same conventions as lib/threads/data.ts:
@@ -425,7 +426,7 @@ export function inboxPageQuery(db: Db, actor: Actor, o: { before?: InboxPageCurs
   // hides its items (`openInboxCore`'s condition on `cards.archived_at`): here it is the lookup's, so an item of an archived card
   // finds no card and is not listed.
   const card = db
-    .select({ number: cards.number, title: cards.title, stageKey: projectStages.key, stageName: projectStages.name })
+    .select({ number: cards.number, title: cards.title, stageKey: projectStages.key, stageName: projectStages.name, version: cards.version })
     .from(cards)
     .innerJoin(projectStages, eq(projectStages.id, cards.stageId))
     .where(and(eq(cards.projectId, notifications.projectId), eq(cards.id, notifications.cardId), isNull(cards.archivedAt)))
@@ -453,6 +454,8 @@ export function inboxPageQuery(db: Db, actor: Actor, o: { before?: InboxPageCurs
       closerHandle: sql<string | null>`${closer.handle}`.as('closer_handle'),
       closerName: sql<string | null>`${closer.displayName}`.as('closer_name'),
       closerKind: sql<'human' | 'agent' | null>`${closer.kind}`.as('closer_kind'),
+      // For the stamp only (`inboxStamp`): the entry's state and the times the people it names last changed. Never a name.
+      stampText: sql<string>`(${cardEntries.closedAt} is not null)::text || ':' || (${cardEntries.removedAt} is not null)::text || ':' || extract(epoch from ${author.updatedAt})::text || ':' || coalesce(extract(epoch from ${closer.updatedAt})::text, '') || ':' || coalesce(extract(epoch from ${addressedUser.updatedAt})::text, '') || ':' || coalesce(extract(epoch from ${addressed.updatedAt})::text, '')`.as('stamp_text'),
     })
     .from(cardEntries)
     .innerJoin(author, eq(author.id, cardEntries.authorUserId))
@@ -506,6 +509,8 @@ export function inboxPageQuery(db: Db, actor: Actor, o: { before?: InboxPageCurs
       closerKind: entry.closerKind,
       viaKey: via.key,
       viaName: via.name,
+      // For the stamp only (`inboxStamp`): ids, the card's version, states and times. Never a name or a text.
+      stampText: sql<string>`${notifications.id}::text || ':' || ${notifications.cause} || ':' || ${card.version}::text || ':' || ${entry.stampText} || ':' || extract(epoch from ${projects.updatedAt})::text || ':' || coalesce(extract(epoch from ${via.updatedAt})::text, '')`.as('stamp_text'),
     })
     .from(notifications)
     .innerJoin(projects, eq(projects.id, notifications.projectId))
@@ -517,6 +522,36 @@ export function inboxPageQuery(db: Db, actor: Actor, o: { before?: InboxPageCurs
     .orderBy(desc(notifications.createdAt), desc(notifications.id))
     .limit(limit + 1)
 }
+
+/**
+ * The inbox page's stamp, newest page only (task A9b; no cursor argument: an older page is never stamped): one md5 over the rows of
+ * `inboxPageQuery(db, actor, { limit: INBOX_PAGE_DEFAULT })` (the page's own statement as a subquery, so the same plan and the same
+ * visibility rules; 51 rows at most): per row the notification id and cause, the card's version (title and stage), the entry's
+ * closed and removed state, and the `updated_at` of the author, the closer, the addressee, the addressed role, the project and the
+ * role the item came through; plus the ids of the roles the actor holds (what the Answer button depends on). Only ids, states and
+ * times enter the hash: no name, no text. The header's count travels beside it in `forYou`. Cost: the page's own: the first 51
+ * visible open items plus every hidden item in front of them (`notifications_user_open_recent_idx`).
+ */
+export async function inboxStamp(db: Db, actor: Actor): Promise<{ stamp: string }> {
+  if (!parseUuid(actor.id)) return { stamp: EMPTY_INBOX_STAMP }
+  const page = inboxPageQuery(db, actor, { limit: INBOX_PAGE_DEFAULT }).as('page')
+  const [row] = await db
+    .select({
+      stamp: sql<string>`md5(concat_ws('|',
+        coalesce(string_agg(${page.stampText}, ',' order by ${page.stampText}), ''),
+        (select coalesce(string_agg(mr.role_id::text, ',' order by mr.role_id), '')
+          from public.project_member_roles mr
+          join public.project_members pm on pm.id = mr.member_id
+          join public.users me on me.id = pm.user_id and me.disabled_at is null
+          where pm.user_id = ${actor.id}::uuid)
+      ))`,
+    })
+    .from(page)
+  return { stamp: row!.stamp }
+}
+
+/** The stamp of an empty page and no roles, `md5('|')`: what a malformed actor id gets without a statement. */
+const EMPTY_INBOX_STAMP = createHash('md5').update('|').digest('hex')
 
 async function shapePage(db: Db, actor: Actor, rows: Awaited<ReturnType<typeof inboxPageQuery>>, limit: number) {
   const shown = rows.slice(0, limit)

@@ -39,7 +39,7 @@ type Props = {
   /** Changes after each success that leaves the page, so an answer given before it is not shown beside the new note. */
   resetKey?: string
   /** The stamp route, and the stamp and last entry this page was drawn from (read before the thread). */
-  live?: { url: string; stamp: string; lastEntry: number; reload: string }
+  live?: { url: string; stamp: string; lastEntry: number; forYou: string; reload: string }
 }
 
 /**

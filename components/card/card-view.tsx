@@ -47,7 +47,7 @@ type Props = {
   /** A fact from the card's history: the last change sent it back to Refining. */
   returnedNote?: string | null
   /** What the poller starts from: the stamp route, and the stamp and last entry read before the card and its thread. */
-  live?: { url: string; stamp: string; lastEntry: number }
+  live?: { url: string; stamp: string; lastEntry: number; forYou: string }
   /** The card's thread as read for this page, and the `before` of the address when it shows earlier entries (null for the latest). */
   thread: {
     page: ThreadPage

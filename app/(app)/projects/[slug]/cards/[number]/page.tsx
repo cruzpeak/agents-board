@@ -4,6 +4,7 @@ import { CardView } from '@/components/card/card-view'
 import { requireUser } from '@/lib/auth/dal'
 import { doneNote as cardDoneNote, removedNote, returnedNote, savedNote } from '@/lib/cards/card-page'
 import { loadCard } from '@/lib/cards/loaders'
+import { loadForYou } from '@/lib/live/loaders'
 import { loadProject } from '@/lib/projects/loaders'
 import { loadAddressees, loadCardStamp, loadOpenHolds, loadThreadEntry, loadThreadPage } from '@/lib/threads/loaders'
 import { parseBefore, threadNote } from '@/lib/threads/thread-page'
@@ -30,6 +31,7 @@ export default async function CardPage({ params, searchParams }: Props) {
   const addressKey = JSON.stringify(Object.entries(query).sort(([a], [b]) => a.localeCompare(b)))
   // The stamp is read first: a write that lands between this and the reads below shows up as a different stamp on the next poll, never as a lost change.
   const stamp = await loadCardStamp(slug, number)
+  const forYou = await loadForYou()
   const result = await loadCard(slug, number)
   if (!result.ok || !stamp.ok) notFound()
   const card = result.value
@@ -64,7 +66,7 @@ export default async function CardPage({ params, searchParams }: Props) {
       removedNote={removedNote(card, removed)?.message ?? null}
       doneNote={cardDoneNote(card, did, v)}
       resetKey={addressKey}
-      live={{ url: `/api/web/cards/${encodeURIComponent(slug)}/${card.number}/stamp`, stamp: stamp.value.stamp, lastEntry: stamp.value.lastEntry }}
+      live={{ url: `/api/web/cards/${encodeURIComponent(slug)}/${card.number}/stamp`, stamp: stamp.value.stamp, lastEntry: stamp.value.lastEntry, forYou }}
       returnedNote={returnedNote(card)}
       thread={{
         page: thread.value,

@@ -565,9 +565,9 @@ test('the stamp route answers 404 for an unknown card, 401 without a session, 20
   const ok = await page.request.get(url(slug, 1))
   expect(ok.status()).toBe(200)
   expect(ok.headers()['cache-control']).toBe('no-store')
-  expect(await ok.json()).toEqual({ stamp: '1.0.0', lastEntry: 0 })
+  expect(await ok.json()).toEqual({ stamp: expect.stringMatching(/^1\.0\.0\.[0-9a-f]{32}$/), lastEntry: 0, forYou: expect.stringMatching(/^\d+\+?\.\d+$/) })
   await addComments(slug, 1, ['One'])
-  expect(await (await page.request.get(url(slug, 1))).json()).toEqual({ stamp: '1.1.0', lastEntry: 1 })
+  expect(await (await page.request.get(url(slug, 1))).json()).toEqual({ stamp: expect.stringMatching(/^1\.1\.0\.[0-9a-f]{32}$/), lastEntry: 1, forYou: expect.stringMatching(/^\d+\+?\.\d+$/) })
   for (const [s, n] of [[slug, 999], [slug, 'x'], ['no-such-project', 1], ['Not A Slug!', 1]] as const) {
     const refused = await page.request.get(url(s, n))
     expect(refused.status(), `${s}/${n}`).toBe(404)

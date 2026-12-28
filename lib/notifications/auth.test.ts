@@ -45,7 +45,7 @@ const modules = {
   actions: await import('./actions'),
 }
 
-const NO_PARAMETERS = ['loaders.loadInboxCount', 'loaders.loadInboxCountOrZero']
+const NO_PARAMETERS = ['loaders.loadInboxCount', 'loaders.loadInboxCountOrZero', 'loaders.loadInboxStamp']
 
 type Entry = { name: string; run: () => Promise<unknown> }
 const entries: Entry[] = Object.entries(modules).flatMap(([file, mod]) =>
@@ -88,6 +88,10 @@ describe('the bounds of the reads', () => {
     await modules.loaders.loadInboxPage(undefined)
     expect(readTimeout).toHaveBeenCalledTimes(1)
     expect(readTimeout.mock.calls[0]![1]).toBe(5000)
+    readTimeout.mockClear()
+    await modules.loaders.loadInboxStamp()
+    expect(readTimeout).toHaveBeenCalledTimes(1)
+    expect(readTimeout.mock.calls[0]![1]).toBe(2000)
   })
 })
 

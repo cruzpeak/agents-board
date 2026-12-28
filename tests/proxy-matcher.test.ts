@@ -43,6 +43,17 @@ const GUARDED = [
   '/font.woff',
   '/api/other',
   '/api/web/cards/a/1/stamp',
+  // The stamp routes of the pages that refresh (task A9b): the browser's own reads, guarded like the card's, in every spelling.
+  '/api/web/projects/a/stamp',
+  '/api/web/decisions/stamp',
+  '/api/web/inbox/stamp',
+  '/api/web/projects/a/stamp/',
+  '/api/web/decisions/stamp/',
+  '/api/web/inbox/stamp/',
+  '/API/web/inbox/stamp',
+  '/api/WEB/decisions/stamp',
+  '/api/web//decisions/stamp',
+  '/api/web/projects/a/../v1/me',
   // Look-alikes of the agent API paths, and a different case: matching is case-sensitive (decision 40).
   '/api/v1',
   '/api/v1x',

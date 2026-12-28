@@ -11,7 +11,7 @@ describe('isPublicPath', () => {
   })
 
   it('protects everything else, including look-alikes', () => {
-    for (const p of ['/', '/projects', '/sign-in-evil', '/sign-in/x', '/api/health/x', '/api', '/no-access/x', '/x/sign-in', '/api/web/cards/a/1/stamp']) {
+    for (const p of ['/', '/projects', '/sign-in-evil', '/sign-in/x', '/api/health/x', '/api', '/no-access/x', '/x/sign-in', '/api/web/cards/a/1/stamp', '/api/web/projects/a/stamp', '/api/web/decisions/stamp', '/api/web/inbox/stamp', '/api/web/projects/a/stamp/', '/api/web/decisions/stamp/', '/api/web/inbox/stamp/', '/API/web/inbox/stamp', '/api/web//decisions/stamp']) {
       expect(isPublicPath(p)).toBe(false)
     }
   })
