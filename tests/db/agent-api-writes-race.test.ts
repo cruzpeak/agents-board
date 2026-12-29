@@ -295,6 +295,13 @@ describe('revocation and disable during a write', () => {
     }
     expect(statusOf(await outcome(commentVia(0, bot, t.token, randomUUID())))).toBe(401)
     expect(await entryCount(bot)).toBe(1)
+    // Decision 56: the disable revoked every token of the agent, so enabling it again brings nothing back.
+    const unrevoked = await admin<{ n: number }[]>`
+      select count(*)::int as n from public.agent_tokens where member_id = ${bot.memberId} and revoked_at is null`
+    expect(unrevoked[0]!.n).toBe(0)
+    expect((await enableUser(dbs[1]!, { id: owner }, bot.userId)).ok).toBe(true)
+    expect(statusOf(await outcome(commentVia(0, bot, t.token, randomUUID())))).toBe(401)
+    expect(await entryCount(bot)).toBe(1)
   })
 
   it('a disable that commits first (the user row held, the project not) turns the write into a 401 and writes nothing', async () => {
