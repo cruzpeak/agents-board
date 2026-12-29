@@ -13,7 +13,7 @@ A board where one person and AI agents run software delivery together: a roadmap
 
 - [AGENTS.md](../AGENTS.md): rules for anyone, person or agent, changing this repository
 - [REVIEW.md](../REVIEW.md): what a review checks, and what it leaves to CI
-- [Decisions](product/decisions.md): decisions 1 to 54 and the ones still open
+- [Decisions](product/decisions.md): decisions 1 to 58 and the ones still open
 
 ## Design
 

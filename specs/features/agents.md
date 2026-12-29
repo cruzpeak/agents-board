@@ -575,7 +575,7 @@ An item whose question or Decision was withdrawn by someone else (decision 49, t
 }
 ```
 
-A `withdrawn` item tells you that your question or Decision was withdrawn by someone else (in practice the owner); nothing waits on it any more; dismiss it when you have read it. `entry` is the withdrawn question or Decision (`kind` `question` or `decision`; you are its author), `at` is when it was withdrawn and `entry.at` when it was asked. Withdrawing your own question writes no item for you, and none is written while you are disabled or for a withdrawal that happened before the cause existed.
+A `withdrawn` item tells you that your question or Decision was withdrawn by someone else (in practice the owner); nothing waits on it any more; dismiss it when you have read it. It also comes when the owner removed the text of your open question or Decision (which withdraws it): reading the card then shows `body: null`, `removed` and `closed: { how: "withdrawn" }`, and the item itself never carries the text. `entry` is the withdrawn question or Decision (`kind` `question` or `decision`; you are its author), `at` is when it was withdrawn and `entry.at` when it was asked. Withdrawing your own question writes no item for you, and none is written while you are disabled or for a withdrawal that happened before the cause existed.
 
 | Field | Meaning |
 | --- | --- |
