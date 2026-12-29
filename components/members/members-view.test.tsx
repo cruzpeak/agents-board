@@ -56,6 +56,13 @@ const render = (canManage: boolean) =>
   renderToStaticMarkup(createElement(MembersView, { slug: 'p', members, roles: [dev], addable, canManage }))
 
 describe('MembersView', () => {
+  it('the owner\'s Enable form of a disabled agent says that old tokens stay revoked, in one short sentence (decision 56)', () => {
+    const html = render(true)
+    expect(html).toContain('Enabling applies in every project. Its old tokens stay revoked.')
+    expect(html).not.toContain('Enabling applies in every project the agent belongs to')
+    expect(render(false)).not.toContain('Its old tokens stay revoked')
+  })
+
   it('shows members, the Disabled mark and archived roles to everyone', () => {
     for (const canManage of [true, false]) {
       const html = render(canManage)
