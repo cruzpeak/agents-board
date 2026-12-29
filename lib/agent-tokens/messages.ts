@@ -29,5 +29,5 @@ export function tokenRefusalMessage(refusal: Refusal): string | undefined {
 /** The sentence under the list in place of the create form: no more tokens can be made right now. */
 export const LIMIT_SENTENCE = `This agent has ${limitWord} active tokens, the most allowed. Revoke one to create another.`
 export const DISABLED_SENTENCE =
-  'This agent is disabled, so it cannot get a new token. Enable it to create one. Its tokens stop working while it is disabled.'
+  'This agent is disabled, so it cannot get a new token. Disabling revoked its tokens, and enabling it does not bring them back. Enable it, then create a new one.'
 export const SHOWING_SENTENCE = 'Copy the new token below, then choose Done to create another.'

@@ -365,41 +365,105 @@ test('revoke asks first, names the token, takes effect on the next request, and 
   await expect(old.getByRole('status').filter({ hasText: 'That token was already revoked.' })).toBeVisible()
 })
 
-test('a disabled agent: the form is replaced by a sentence, its tokens can still be revoked and stop working, and a stale create is refused', async ({ request, page, context }) => {
+test('disabling an agent revokes its tokens (decision 56): the panel says so, stale tabs are refused, and enabling brings nothing back', async ({ request, page, context }) => {
   await signedIn(page)
-  const { slug, handle } = await setup(page, 'Disabled')
+  const { slug, handle, name } = await setup(page, 'Disabled')
   const bot = row(page, handle)
   const token = await createToken(page, bot, 'before')
   expect((await meWith(request, token)).status).toBe(200)
   await done(bot)
-  const stale = await otherTab(context, slug)
-  await openTokens(row(stale, handle))
-  await expect(panel(row(stale, handle)).getByLabel('Label')).toBeVisible()
+  expect(await unrevokedTokenCount(slug, handle)).toBe(1)
+  // Two stale tabs opened before the disable: one still lists the token, the other still offers the create form.
+  const staleRevoke = await otherTab(context, slug)
+  await openTokens(row(staleRevoke, handle))
+  await row(staleRevoke, handle).locator('summary').filter({ hasText: /^Revoke/ }).click()
+  const staleCreate = await otherTab(context, slug)
+  await openTokens(row(staleCreate, handle))
+  await expect(panel(row(staleCreate, handle)).getByLabel('Label')).toBeVisible()
 
+  // The disable asks first and says what it does to the tokens.
   await bot.locator('summary').filter({ hasText: /^Disable/ }).click()
+  await expect(
+    bot.getByText(`Disable ${name}? This applies in every project the agent belongs to: its tokens are revoked everywhere, and enabling it again does not bring them back. It cannot be added to a project while it is disabled.`),
+  ).toBeVisible()
   await pressAndWait(page, bot.getByRole('button', { name: /^Confirm disable/ }))
   await expect(bot.getByRole('status').filter({ hasText: 'Disabled.' })).toBeVisible()
-  await expect(panel(bot)).toContainText('This agent is disabled, so it cannot get a new token. Enable it to create one. Its tokens stop working while it is disabled.')
+  await expect(panel(bot)).toContainText('This agent is disabled, so it cannot get a new token. Disabling revoked its tokens, and enabling it does not bring them back. Enable it, then create a new one.')
+  await expect(panel(bot)).toContainText('0 of 2 active.')
   await expect(panel(bot).getByLabel('Label')).toHaveCount(0)
-  // The list and Revoke stay.
-  await expect(panel(bot).locator('.ao-tokens li')).toHaveCount(1)
-  await panel(bot).locator('summary').filter({ hasText: /^Revoke/ }).click()
-  await expect(panel(bot).getByRole('button', { name: /^Confirm revoke/ })).toBeVisible()
-  // A disabled agent's token is refused.
+  await expect(panel(bot).locator('.ao-tokens li')).toHaveCount(0)
+  expect(await unrevokedTokenCount(slug, handle)).toBe(0)
   expect((await meWith(request, token)).status).toBe(401)
 
-  // The stale tab still offers the form: the refusal is the data layer's.
-  const old = row(stale, handle)
-  await panel(old).getByLabel('Label').fill('after')
-  await pressAndWait(stale, panel(old).getByRole('button', { name: /^Create token/ }))
-  await expect(old.getByRole('alert')).toHaveText('This agent is disabled, so it cannot get a new token. Enable it first.')
-  await expect(secret(old)).toHaveCount(0)
-  expect(await unrevokedTokenCount(slug, handle)).toBe(1)
+  // The stale tab that lists the token: revoking it again changes nothing and says so.
+  const oldRevoke = row(staleRevoke, handle)
+  await pressAndWait(staleRevoke, oldRevoke.getByRole('button', { name: /^Confirm revoke/ }))
+  await expect(oldRevoke.getByRole('status').filter({ hasText: 'That token was already revoked.' })).toBeVisible()
 
-  // Revoke still works for it.
-  await pressAndWait(page, panel(bot).getByRole('button', { name: /^Confirm revoke/ }))
-  await expect(bot.getByRole('status').filter({ hasText: 'Token revoked.' })).toBeVisible()
+  // The stale tab that offers the form: the refusal is the data layer's, and nothing is made.
+  const oldCreate = row(staleCreate, handle)
+  await panel(oldCreate).getByLabel('Label').fill('after')
+  await pressAndWait(staleCreate, panel(oldCreate).getByRole('button', { name: /^Create token/ }))
+  await expect(oldCreate.getByRole('alert')).toHaveText('This agent is disabled, so it cannot get a new token. Enable it first.')
+  await expect(secret(oldCreate)).toHaveCount(0)
   expect(await unrevokedTokenCount(slug, handle)).toBe(0)
+
+  // Enable: the form comes back, the count is still zero and the old token is still refused; a new token works.
+  await pressAndWait(page, bot.getByRole('button', { name: /^Enable/ }))
+  await expect(bot.getByRole('status').filter({ hasText: 'Enabled.' })).toBeVisible()
+  await openTokens(bot)
+  await expect(panel(bot).getByLabel('Label')).toBeVisible()
+  await expect(panel(bot)).toContainText('0 of 2 active.')
+  expect((await meWith(request, token)).status).toBe(401)
+  expect(await unrevokedTokenCount(slug, handle)).toBe(0)
+  const fresh = await createToken(page, bot, 'after enable')
+  expect((await meWith(request, fresh)).status).toBe(200)
+  expect(await unrevokedTokenCount(slug, handle)).toBe(1)
+})
+
+test('disabling an agent in one project revokes its token in another project, and enabling it again does not bring it back', async ({ request, page }) => {
+  await signedIn(page)
+  const { slug: slugA, handle, name } = await setup(page, 'CrossA')
+  const idB = runId()
+  const nameB = `E2E Tokens CrossB ${idB}`
+  await page.goto('/projects/new')
+  await page.getByLabel('Name').fill(nameB)
+  await page.getByRole('button', { name: 'Create project' }).click()
+  await expect(page.getByRole('heading', { name: nameB, level: 1 })).toBeVisible()
+  const slugB = new URL(page.url()).pathname.split('/')[2] ?? ''
+  await openMembers(page, slugB)
+  const existing = page.getByRole('region', { name: 'Add an existing agent' })
+  await existing.getByLabel('Agent').selectOption({ label: `${name} (@${handle})` })
+  await existing.getByLabel('QA', { exact: true }).check()
+  await existing.getByRole('button', { name: 'Add to project' }).click()
+  await expect(existing.getByRole('status')).toHaveText('Added to this project.')
+
+  // A token in project B; the page's own helpers keep it out of every assertion text and screenshot.
+  const inB = row(page, handle)
+  const token = await createToken(page, inB, 'in B')
+  expect((await meWith(request, token)).status).toBe(200)
+  await done(inB)
+  await expect(panel(inB)).toContainText('1 of 2 active.')
+  expect(await unrevokedTokenCount(slugB, handle)).toBe(1)
+
+  // Disable it from project A's Members tab.
+  await openMembers(page, slugA)
+  const inA = row(page, handle)
+  await inA.locator('summary').filter({ hasText: /^Disable/ }).click()
+  await pressAndWait(page, inA.getByRole('button', { name: /^Confirm disable/ }))
+  await expect(inA.getByRole('status').filter({ hasText: 'Disabled.' })).toBeVisible()
+  expect((await meWith(request, token)).status).toBe(401)
+  expect(await unrevokedTokenCount(slugB, handle)).toBe(0)
+
+  // Project B's Tokens panel holds none, and enabling again brings nothing back.
+  await openMembers(page, slugB)
+  await openTokens(row(page, handle))
+  await expect(panel(row(page, handle))).toContainText('0 of 2 active.')
+  await expect(panel(row(page, handle)).locator('.ao-tokens li')).toHaveCount(0)
+  await pressAndWait(page, row(page, handle).getByRole('button', { name: /^Enable/ }))
+  await expect(row(page, handle).getByRole('status').filter({ hasText: 'Enabled.' })).toBeVisible()
+  expect((await meWith(request, token)).status).toBe(401)
+  expect(await unrevokedTokenCount(slugB, handle)).toBe(0)
 })
 
 test('a blank label is refused on the field, and a long one is cut by the input', async ({ page }) => {
