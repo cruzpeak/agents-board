@@ -71,9 +71,13 @@ One ruleset, "Protect main", on the default branch, with enforcement Active.
 
 ## What a ruleset cannot do here
 
-It cannot make "agents never merge" true by itself. A ruleset decides what a merge needs, not who clicks. While an agent holds the owner's credentials, or a collaborator with write access, it can merge any pull request whose checks are green. On a personal repository the roles are read, triage, write, maintain and admin; a write role can merge.
+It cannot make "agents never merge" true by itself. A ruleset decides what a merge needs, not who clicks. While an agent holds the owner's credentials, or a collaborator with write access, it can merge any pull request whose checks are green. A repository owned by a personal account has two levels, the owner and collaborators, and a collaborator can "create, merge, and close pull requests" (GitHub's "Permission levels for a personal account repository"). Collaborators cannot be given read-only access there, so there is no collaborator level that cannot merge. The five roles (read, triage, write, maintain, admin) belong to repositories owned by an organization.
 
-What would make it true is outside this proposal, and is an option for the owner: a separate GitHub identity for agents that has no right to merge (for example, a role that can push branches and open pull requests but cannot merge, if GitHub offers one for personal repositories, which is to be confirmed). Agents would then use that identity and never the owner's. This costs a second identity to keep, and decision 31 records that the owner chose one GitHub connection for claude.ai.
+What would make it true is outside this proposal, and is an option for the owner: a separate GitHub identity for agents that cannot merge. On a personal repository GitHub's documentation lists no collaborator level that can push branches but not merge, so this is not available there. The documented alternatives are:
+- Move the repository to an organization. There, the documented Read, Triage and Moderate roles can send pull requests from forks but cannot push or merge; Write can push branches and merge. Whether a role can push branches and open pull requests from them without merging is not documented in what was read, so it is to be confirmed. Plan limits and the cost of moving are to be confirmed (decision 7 and decision 31 discuss organizations and plans).
+- Keep the repository personal and give the agent identity no collaborator access, so it works from a fork and opens pull requests from there (the repository is public, and the page read documents pull requests from forks only for collaborators and organization roles; that this works for a non-collaborator account, and fits the claude.ai connection, is to be confirmed).
+
+Either way the agents would use that identity and never the owner's. It costs a second identity to keep, and decision 31 records that the owner chose one GitHub connection for claude.ai.
 
 ## How to apply it
 
@@ -104,5 +108,5 @@ The first should list `deletion`, `non_fast_forward`, `pull_request` and `requir
 3. **Up to date before merging?** Recommend off now and on if two green pull requests ever break `main` together.
 4. **Bypass list empty?** Recommend empty. You can still change the ruleset in the settings. The cost is one extra step to merge an urgent change with a red check.
 5. **Merge commit only?** Recommend yes, to match the repository's stacked-branch habit. Skip it if you want squash for single pull requests.
-6. **A separate identity for agents without merge rights?** Recommend looking at it before more agents are added (milestone 5), because it is the only thing that makes "agents never merge" a GitHub rule. It is not part of this proposal.
+6. **A separate identity for agents without merge rights?** Recommend looking at it before more agents are added (milestone 5), because it is the only thing that makes "agents never merge" a GitHub rule. On a personal repository it means a fork workflow or moving to an organization; no collaborator level lacks merge rights. It is not part of this proposal.
 7. **The CruzPeak site repository.** It was not read. Decision 31 says a private repository on a free personal account cannot be protected. Check it and, if it is public, repeat this proposal there.
