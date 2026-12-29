@@ -10,7 +10,7 @@ import * as schema from '@/lib/db/schema'
 import type { Db } from '@/lib/db/types'
 import { setMemberRoles } from '@/lib/members/data'
 import { INBOX_BYTES_MAX } from '@/lib/notifications/limits'
-import { askQuestion, openHolds, pickOption, postComment, withdrawQuestion } from '@/lib/threads/data'
+import { askQuestion, openHolds, pickOption, postComment, removeEntryText, withdrawQuestion } from '@/lib/threads/data'
 import {
   assertNoIds,
   auditsOf,
@@ -184,6 +184,39 @@ describe('GET /inbox', () => {
       expect(await json(first)).toEqual({ item: { card: w.card, entry: q.value.entry }, changed: true, closedHow: 'dismissed' })
       expect(await json(await dismiss(tx, dev, w.card, q.value.entry))).toEqual({ item: { card: w.card, entry: q.value.entry }, changed: false, closedHow: 'dismissed' })
       expect((await json(await inbox(tx, dev))).items).toEqual([])
+      expect((await auditsOf(tx, w, 'notification.dismiss')).map((a) => a.details)).toEqual([{ card: w.card, entry: q.value.entry, cause: 'withdrawn' }])
+    })
+  })
+
+  it('removing the text of an open question tells the asker: the REST item names who, carries no text, and dismisses (decision 55)', async () => {
+    await inRollback(async (tx) => {
+      const { w, dev } = await setup(tx)
+      const secret = 'secret-removed-text-2'
+      const q = await askQuestion(tx, { id: w.dev.id }, w.slug, w.card, { body: secret, toUserId: w.grok.id })
+      if (!q.ok) throw new Error('ask')
+      expect((await removeEntryText(tx, O(w), w.slug, w.card, q.value.entry)).ok).toBe(true)
+      const owner = await handleOf(tx, w.owner)
+      const res = await inbox(tx, dev)
+      const raw = await bytesOf(res.clone())
+      expect(raw).not.toContain(secret)
+      const body = await json(res)
+      expect(res.status, JSON.stringify(body)).toBe(200)
+      expect(body).toMatchObject({
+        items: [
+          {
+            cause: 'withdrawn',
+            card: { number: w.card, title: 'A card' },
+            entry: { number: q.value.entry, kind: 'question' },
+            via: null,
+            youCan: null,
+            withdrawnBy: { handle: owner.handle, displayName: owner.displayName, kind: 'human' },
+          },
+        ],
+        openCount: 1,
+      })
+      const done = await dismiss(tx, dev, w.card, q.value.entry)
+      expect(done.status).toBe(200)
+      expect(await json(done)).toEqual({ item: { card: w.card, entry: q.value.entry }, changed: true, closedHow: 'dismissed' })
       expect((await auditsOf(tx, w, 'notification.dismiss')).map((a) => a.details)).toEqual([{ card: w.card, entry: q.value.entry, cause: 'withdrawn' }])
     })
   })
