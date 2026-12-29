@@ -561,8 +561,9 @@ export async function withdrawQuestion(db: Db, actor: Actor, slug: string, cardN
     await closeEntry(ctx, target.question.id, 'question', { how: 'withdrawn' })
     // Decision 49: the asker hears of a withdrawal by someone else (`notify` drops the actor, so a self-withdrawal tells nobody).
     // The insert cannot meet a row (asker, this entry) under `notifications_user_entry_key`: the only other calls on this entry
-    // are the one that wrote it (actor = asker, dropped) and, for a Decision, a pick, which closes it first; the project lock
-    // serializes them (specs/features/threads.md, "Notifications"). Tests pin every combination.
+    // are the one that wrote it (actor = asker, dropped), for a Decision a pick, and the removal of an open entry's text
+    // (decision 55); each closes the entry first, and the project lock serializes them (specs/features/threads.md,
+    // "Notifications"). Tests pin every combination.
     await tell(ctx, target.question.id, [{ cause: 'withdrawn', userId: target.question.authorUserId }])
     await audit(ctx, THREAD_WITHDRAW, { question: parsed.data })
     return { ok: true, value: { question: parsed.data } }
@@ -750,8 +751,9 @@ export async function removeEntryText(
     // `withdrawn` item (decision 55; `closeEntryItems` skips it).
     await closeEntryItems(ctx.tx, { cardId: ctx.card.id, entryId: entry.id })
     // Decision 55: removing the text of an OPEN question or Decision withdraws it, and the asker is told as for any withdrawal
-    // (nobody when the owner is the asker; `notify` drops the actor). Written after the entry UPDATE, so `closed_by_user_id` is
-    // set, and after `closeEntryItems`. The removal is a fourth call on the entry that closes it under the project lock, so
+    // (nobody when the owner is the asker; `notify` drops the actor). Written after `closeEntryItems` (which leaves a
+    // `withdrawn` item alone, so the order of the two does not decide whether the item survives). The order against the entry
+    // UPDATE does not matter either: `withdrawnBy` is read at list time from `closed_by_user_id`. The removal is a fourth call on the entry that closes it under the project lock, so
     // `(asker, entry)` still meets no existing row. A closed entry writes nothing.
     if (withdrew) await tell(ctx, entry.id, [{ cause: 'withdrawn', userId: entry.authorUserId }])
     await audit(ctx, THREAD_REMOVE, { entry: parsed.data, kind: entry.kind, withdrew })

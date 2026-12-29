@@ -2,7 +2,7 @@ import { and, eq, sql as dsql } from 'drizzle-orm'
 import { afterAll, describe, expect, it } from 'vitest'
 import * as schema from '@/lib/db/schema'
 import { approveCard, archiveCard, editCard, sendBackCard, unarchiveCard } from '@/lib/cards/data'
-import { setMemberRoles } from '@/lib/members/data'
+import { disableUser, enableUser, setMemberRoles } from '@/lib/members/data'
 import { countInbox, dismissNotification, listInbox } from '@/lib/notifications/data'
 import { answerQuestion, askQuestion, pickOption, postComment, removeEntryText, withdrawDecision, withdrawQuestion } from '@/lib/threads/data'
 import { decide } from './decisions-support'
@@ -219,19 +219,22 @@ describe('a withdrawn item (task A8e)', () => {
       expect((await pickOption(tx, O(w), w.slug, w.card, { decision: picked, option: 1 })).ok).toBe(true)
       const early = await decide(tx, w, w.card, {}, { id: w.dev.id })
       expect((await withdrawDecision(tx, O(w), w.slug, w.card, early)).ok).toBe(true)
-      const comment = await postComment(tx, O(w), w.slug, w.card, { body: 'A comment' })
-      if (!comment.ok) throw new Error('comment')
-      const n = await mk(tx, w, 'backlog')
-      expect(await mv(tx, w, n, { to: 'refining', note: 'Please refine' })).toMatchObject({ ok: true })
-      const handoff = (await entriesOf(tx, w, n)).filter((e) => e.kind === 'handoff').at(-1)!.number
-      // The withdrawn Decision wrote its own row; count before and after each removal.
+      // The comment and the handoff are written by the AGENT, and the owner removes them: a wrong `tell` would reach the agent.
+      const t = await tokens(tx, w, [w.dev])
+      expect((await api.comment(tx, t[w.dev.id]!, w.card, { body: 'A comment' })).status).toBe(201)
+      const comment = (await entriesOf(tx, w, w.card)).filter((e) => e.kind === 'comment' && e.authorUserId === w.dev.id).at(-1)!.number
+      const n = await mk(tx, w, 'refining')
+      expect((await api.move(tx, t[w.dev.id]!, n, { from: 'refining', to: 'awaiting-approval', ...HANDOFF })).status).toBe(200)
+      const handoff = (await entriesOf(tx, w, n)).filter((e) => e.kind === 'handoff' && e.authorUserId === w.dev.id).at(-1)!.number
+      // The withdrawn Decision wrote its own row; count before and after each removal. (The "withdrawn earlier" case cannot fail by
+      // itself: a wrong second `withdrawn` row for (asker, entry) is swallowed by the unique key. The four others can.)
       const before = await count()
       expect(before).toBe(1)
       for (const [card, entry] of [
         [w.card, answered.value.entry],
         [w.card, picked],
         [w.card, early],
-        [w.card, comment.value.entry],
+        [w.card, comment],
         [n, handoff],
       ] as const) {
         expect((await removeEntryText(tx, O(w), w.slug, card, entry)).ok, `entry ${entry}`).toBe(true)
@@ -245,10 +248,10 @@ describe('a withdrawn item (task A8e)', () => {
       const w = await nworld(tx)
       const q = await askQuestion(tx, { id: w.dev.id }, w.slug, w.card, { body: 'Open', toUserId: w.grok.id })
       if (!q.ok) throw new Error('ask')
-      await tx.execute(dsql`update public.users set disabled_at = now() where id = ${w.dev.id}`)
+      expect(await disableUser(tx, O(w), w.dev.id)).toEqual({ ok: true, value: { changed: true } })
       expect((await removeEntryText(tx, O(w), w.slug, w.card, q.value.entry)).ok).toBe(true)
       expect((await notes(tx, w)).filter((r) => r.cause === 'withdrawn')).toEqual([])
-      await tx.execute(dsql`update public.users set disabled_at = null where id = ${w.dev.id}`)
+      expect(await enableUser(tx, O(w), w.dev.id)).toEqual({ ok: true, value: { changed: true } })
       expect((await notes(tx, w)).filter((r) => r.cause === 'withdrawn')).toEqual([])
       expect((await inbox(tx, w, w.dev)).items).toEqual([])
     })
