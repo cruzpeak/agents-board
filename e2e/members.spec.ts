@@ -466,66 +466,6 @@ test('disabling in one project shows in another project reached by in-app naviga
   await expect(row(page, handle).getByText('Disabled', { exact: true })).toBeVisible()
 })
 
-test('disabling an agent in one project revokes its token in another, and enabling it again does not bring the token back', async ({ page, request }) => {
-  const id = runId()
-  await signedIn(page)
-  const nameA = `E2E Revoke A ${id}`
-  const nameB = `E2E Revoke B ${id}`
-  const slugA = await newProject(page, nameA)
-  const handle = `rev${id}`
-  await addAgent(page, { name: `Revoke Bot ${id}`, handle, roles: ['Developer'] })
-  await expect(row(page, handle)).toBeVisible()
-  await newProject(page, nameB)
-  const existing = page.getByRole('region', { name: 'Add an existing agent' })
-  await existing.getByLabel('Agent').selectOption({ label: `Revoke Bot ${id} (@${handle})` })
-  await existing.getByLabel('QA', { exact: true }).check()
-  await existing.getByRole('button', { name: 'Add to project' }).click()
-  await expect(existing.getByRole('status')).toHaveText('Added to this project.')
-
-  // A token in project B (the one created here is shown once; it is read, then Done hides it at once).
-  const inB = row(page, handle)
-  await inB.locator('summary').filter({ hasText: /^Tokens/ }).click()
-  const tokensB = inB.locator('details.ao-quiet-panel').filter({ has: page.locator('summary', { hasText: /^Tokens/ }) })
-  await tokensB.getByLabel('Label').fill('in B')
-  await pressAndWait(page, tokensB.getByRole('button', { name: /^Create token/ }))
-  await expect(inB.getByRole('status').filter({ hasText: 'Created the token' })).toBeVisible()
-  const token = (await inB.locator('.ao-secret').textContent()) ?? ''
-  expect(/^aoa_[A-Za-z0-9_-]{43}$/.test(token)).toBe(true)
-  await inB.getByRole('link', { name: /^Done/ }).click()
-  await expect(inB.locator('.ao-secret')).toHaveCount(0)
-  const me = () => request.get('/api/v1/me', { headers: { Authorization: `Bearer ${token}` }, failOnStatusCode: false }).then((r) => r.status())
-  expect(await me()).toBe(200)
-  await expect(tokensB).toContainText('1 of 2 active.')
-
-  // Disable it from project A's Members tab, by in-app navigation.
-  await page.getByRole('link', { name: 'Agents Board' }).click()
-  await page.getByRole('link', { name: nameA }).click()
-  await page.getByRole('navigation', { name: 'Project sections' }).getByRole('link', { name: 'Members' }).click()
-  await expect(page).toHaveURL(new RegExp(`/projects/${slugA}/members$`))
-  const inA = row(page, handle)
-  await inA.locator('summary').filter({ hasText: /^Disable/ }).click()
-  await inA.getByRole('button', { name: 'Confirm disable' }).click()
-  await expect(inA.getByText('Disabled', { exact: true })).toBeVisible()
-  expect(await me()).toBe(401)
-
-  // Back in B (the browser's back button): the Tokens panel holds none.
-  await page.goBack()
-  await page.goBack()
-  await page.goBack()
-  await expect(page.getByRole('heading', { name: nameB, level: 1 })).toBeVisible()
-  const backInB = row(page, handle)
-  await backInB.locator('summary').filter({ hasText: /^Tokens/ }).click()
-  const panelB = backInB.locator('details.ao-quiet-panel').filter({ has: page.locator('summary', { hasText: /^Tokens/ }) })
-  await expect(panelB).toContainText('0 of 2 active.')
-  await expect(panelB.locator('.ao-tokens li')).toHaveCount(0)
-
-  // Enabling again brings nothing back.
-  await backInB.getByRole('button', { name: 'Enable' }).click()
-  await expect(backInB.getByText('Enabled.')).toBeVisible()
-  expect(await me()).toBe(401)
-  await expect(panelB).toContainText('0 of 2 active.')
-})
-
 test('after Enable the Disable confirmation is closed, and a row shows only its latest answer', async ({ page }) => {
   const id = runId()
   await signedIn(page)

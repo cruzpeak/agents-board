@@ -207,6 +207,18 @@ describe('authenticateToken: every failure is the same 401', () => {
     })
   })
 
+  it('an agent disabled by SQL with a live token: enableUser revokes the token, so it is refused after the enable (decision 56)', async () => {
+    await inRollback(async (tx) => {
+      const b = await board(tx)
+      const bot = await addBot(tx, b)
+      const token = track((await mint(tx, b, bot.memberId)).token.reveal())
+      await tx.update(schema.users).set({ disabledAt: new Date() }).where(eq(schema.users.id, bot.userId))
+      await expectUnauthorized(tx, request({ authorization: bearer(token) }), 'disabled by SQL')
+      expect(await enableUser(tx, { id: b.owner }, bot.userId)).toEqual({ ok: true, value: { changed: true } })
+      await expectUnauthorized(tx, request({ authorization: bearer(token) }), 'enabled, the leftover token was revoked')
+    })
+  })
+
   it('a removed membership', async () => {
     await inRollback(async (tx) => {
       const b = await board(tx)

@@ -4,7 +4,7 @@ import { writeAudit } from '@/lib/audit'
 import type { Tx } from '@/lib/db/types'
 import { agentTokens, projectMembers } from '@/lib/db/schema'
 
-// Revoking every token of one agent, for `disableUser` (decision 56: disabling an agent revokes all of its tokens, in every
+// Revoking every token of one agent, for `disableUser` and `enableUser` (decision 56: disabling an agent revokes all of its tokens, in every
 // project, and enabling it again brings none back). It runs in the caller's transaction, after the caller took the user row and
 // the project locks; it takes no lock of its own beyond the row locks of its one UPDATE (the token rows, last in the order
 // user -> projects -> tokens; specs/features/agents.md, "The call log and the lock order").
@@ -19,10 +19,10 @@ export const TOKEN_REVOKE = 'token.revoke'
  * expired tokens included: an expired token keeps its place until revoked, and restoring a project plus enabling the agent must
  * not bring a token back). One statement. `revoked_at` is the transaction's `now()`, so it equals the new `disabled_at`;
  * `revoked_by_user_id` is the actor. A token already revoked is left alone (`revoked_at is null`; the trigger
- * `agent_tokens_revoke_once` would refuse to change it). Then one `token.revoke` audit row per token, ordered by project id then
- * token id, with the details of a manual revoke plus `via: 'user.disable'`. Returns how many were revoked.
+ * `agent_tokens_revoke_once` would refuse to change it). Then one `token.revoke` audit row per token, written in a fixed order (project id, then
+ * token id: the code's own order; a reader of the log cannot see it, the ids are random and the times equal), with the details of a manual revoke plus `via` (`user.disable` from `disableUser`; `user.enable` from `enableUser`, which sweeps a token the agent still holds, decision 56). Returns how many were revoked.
  */
-export async function revokeTokensOfUser(tx: Tx, a: { actorId: string; userId: string; handle: string }): Promise<number> {
+export async function revokeTokensOfUser(tx: Tx, a: { actorId: string; userId: string; handle: string; via: 'user.disable' | 'user.enable' }): Promise<number> {
   const revoked = await tx
     .update(agentTokens)
     .set({ revokedAt: sql`now()`, revokedByUserId: a.actorId })
@@ -50,7 +50,7 @@ export async function revokeTokensOfUser(tx: Tx, a: { actorId: string; userId: s
       targetType: 'agent_token',
       targetId: t.id,
       projectId: t.projectId,
-      details: { memberId: t.memberId, userId: a.userId, handle: a.handle, label: t.label, prefix: t.prefix, via: 'user.disable' },
+      details: { memberId: t.memberId, userId: a.userId, handle: a.handle, label: t.label, prefix: t.prefix, via: a.via },
     })
   }
   return revoked.length

@@ -336,7 +336,9 @@ describe('races between real connections', () => {
     try {
       for (let round = 0; round < 10; round++) {
         const p = await proj()
-        const a = await agentIn(p, ['developer'])
+        // An approver agent (the owner stays the person approver, so the last-approver rule allows the disable): `disableUser` then locks the
+        // project, so a wrong order (tokens before projects) would deadlock against `revokeAgentToken` (project, then token).
+        const a = await agentIn(p, ['developer', 'approver'])
         const t = await createAgentToken(adminDb, { id: owner }, p.slug, a.memberId, { label: 'race' })
         if (!t.ok) throw new Error('token')
         const tokenId = t.value.tokenId

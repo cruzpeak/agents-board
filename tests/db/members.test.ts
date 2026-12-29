@@ -894,7 +894,7 @@ describe('disableUser revokes the agent\'s tokens (decision 56)', () => {
       expect(disables).toHaveLength(1)
       expect(disables[0]).toMatchObject({ targetType: 'user', targetId: w.bot.userId, projectId: null, details: { handle: 'tok-bot' } })
       expect(disables[0]!.details).toEqual({ handle: 'tok-bot' })
-      // Created at the same instant (one transaction), so compare in the documented order: project id, then token id.
+      // Created at the same instant (one transaction), so no insert order can be read back: compare sorted by project id, then token id.
       const revokes = all.filter((r) => r.action === 'token.revoke').sort((a, b) => (a.projectId! + a.targetId!).localeCompare(b.projectId! + b.targetId!))
       const expected = [
         { t: w.live, p: w.P, member: w.bot.memberId },
@@ -936,6 +936,53 @@ describe('disableUser revokes the agent\'s tokens (decision 56)', () => {
       const auditAfter = await tx.select().from(schema.auditLog).where(SINCE_START)
       expect(auditAfter).toHaveLength(auditBefore + 1)
       expect(auditAfter.filter((r) => r.action === 'user.enable')).toHaveLength(1)
+    })
+  })
+
+  it('enableUser revokes any token the agent still holds (disabled by SQL, one in an archived project), one token.revoke per token with via user.enable (decision 56)', async () => {
+    await inRollback(async (tx) => {
+      const w = await world(tx)
+      await tx.execute(dsql`update public.users set disabled_at = now() where id = ${w.bot.userId}`)
+      const before = await tokenRow(tx, w.old.id)
+      expect(await enableUser(tx, { id: w.owner }, w.bot.userId)).toEqual({ ok: true, value: { changed: true } })
+      const [user] = await tx.select().from(schema.users).where(eq(schema.users.id, w.bot.userId))
+      expect(user!.disabledAt).toBeNull()
+      for (const t of [w.live, w.expired, w.inQ]) {
+        const r = await tokenRow(tx, t.id)
+        expect(r.revokedAt).not.toBeNull()
+        expect(r.revokedByUserId).toBe(w.owner)
+      }
+      expect(await tokenRow(tx, w.old.id)).toEqual(before)
+      expect((await tokenRow(tx, w.others.id)).revokedAt).toBeNull()
+      const all = await tx.select().from(schema.auditLog).where(and(eq(schema.auditLog.actorUserId, w.owner), SINCE_START))
+      expect(all.filter((r) => r.action === 'user.enable')).toHaveLength(1)
+      const revokes = all.filter((r) => r.action === 'token.revoke').sort((a, b) => (a.projectId! + a.targetId!).localeCompare(b.projectId! + b.targetId!))
+      expect(revokes.map((r) => ({ targetId: r.targetId, projectId: r.projectId, via: (r.details as { via?: string }).via }))).toEqual(
+        [
+          { targetId: w.live.id, projectId: w.P.id, via: 'user.enable' },
+          { targetId: w.expired.id, projectId: w.P.id, via: 'user.enable' },
+          { targetId: w.inQ.id, projectId: w.Q.id, via: 'user.enable' },
+        ].sort((a, b) => (a.projectId + a.targetId).localeCompare(b.projectId + b.targetId)),
+      )
+      const text = JSON.stringify(all)
+      for (const t of [w.live, w.expired, w.inQ]) {
+        expect(text).not.toContain(t.token)
+        expect(text).not.toContain(t.hash)
+      }
+    })
+  })
+
+  it('enableUser on an agent with no leftover token writes only user.enable; on a person it is not-an-agent and writes nothing', async () => {
+    await inRollback(async (tx) => {
+      const owner = await person(tx, { owner: true })
+      const P = await tokenBoard(tx, owner)
+      const bot = await addBot(tx, P)
+      await tx.execute(dsql`update public.users set disabled_at = now() where id = ${bot.userId}`)
+      expect(await enableUser(tx, { id: owner }, bot.userId)).toEqual({ ok: true, value: { changed: true } })
+      expect(await auditRows(tx, 'user.enable')).toHaveLength(1)
+      expect(await auditRows(tx, 'token.revoke')).toHaveLength(0)
+      expect(await enableUser(tx, { id: owner }, owner)).toEqual({ ok: false, reason: 'not-an-agent' })
+      expect(await auditRows(tx, 'user.enable')).toHaveLength(1)
     })
   })
 

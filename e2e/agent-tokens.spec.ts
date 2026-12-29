@@ -421,6 +421,51 @@ test('disabling an agent revokes its tokens (decision 56): the panel says so, st
   expect(await unrevokedTokenCount(slug, handle)).toBe(1)
 })
 
+test('disabling an agent in one project revokes its token in another project, and enabling it again does not bring it back', async ({ request, page }) => {
+  await signedIn(page)
+  const { slug: slugA, handle, name } = await setup(page, 'CrossA')
+  const idB = runId()
+  const nameB = `E2E Tokens CrossB ${idB}`
+  await page.goto('/projects/new')
+  await page.getByLabel('Name').fill(nameB)
+  await page.getByRole('button', { name: 'Create project' }).click()
+  await expect(page.getByRole('heading', { name: nameB, level: 1 })).toBeVisible()
+  const slugB = new URL(page.url()).pathname.split('/')[2] ?? ''
+  await openMembers(page, slugB)
+  const existing = page.getByRole('region', { name: 'Add an existing agent' })
+  await existing.getByLabel('Agent').selectOption({ label: `${name} (@${handle})` })
+  await existing.getByLabel('QA', { exact: true }).check()
+  await existing.getByRole('button', { name: 'Add to project' }).click()
+  await expect(existing.getByRole('status')).toHaveText('Added to this project.')
+
+  // A token in project B; the page's own helpers keep it out of every assertion text and screenshot.
+  const inB = row(page, handle)
+  const token = await createToken(page, inB, 'in B')
+  expect((await meWith(request, token)).status).toBe(200)
+  await done(inB)
+  await expect(panel(inB)).toContainText('1 of 2 active.')
+  expect(await unrevokedTokenCount(slugB, handle)).toBe(1)
+
+  // Disable it from project A's Members tab.
+  await openMembers(page, slugA)
+  const inA = row(page, handle)
+  await inA.locator('summary').filter({ hasText: /^Disable/ }).click()
+  await pressAndWait(page, inA.getByRole('button', { name: /^Confirm disable/ }))
+  await expect(inA.getByRole('status').filter({ hasText: 'Disabled.' })).toBeVisible()
+  expect((await meWith(request, token)).status).toBe(401)
+  expect(await unrevokedTokenCount(slugB, handle)).toBe(0)
+
+  // Project B's Tokens panel holds none, and enabling again brings nothing back.
+  await openMembers(page, slugB)
+  await openTokens(row(page, handle))
+  await expect(panel(row(page, handle))).toContainText('0 of 2 active.')
+  await expect(panel(row(page, handle)).locator('.ao-tokens li')).toHaveCount(0)
+  await pressAndWait(page, row(page, handle).getByRole('button', { name: /^Enable/ }))
+  await expect(row(page, handle).getByRole('status').filter({ hasText: 'Enabled.' })).toBeVisible()
+  expect((await meWith(request, token)).status).toBe(401)
+  expect(await unrevokedTokenCount(slugB, handle)).toBe(0)
+})
+
 test('a blank label is refused on the field, and a long one is cut by the input', async ({ page }) => {
   await signedIn(page)
   const { slug, handle } = await setup(page, 'Field')

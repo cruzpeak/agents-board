@@ -326,7 +326,7 @@ function AgentStateBody({
     <>
       {disabled ? (
         <form ref={eFormRef} action={e.formAction} onSubmit={e.onSubmit} className="ao-member-enable">
-          <p>Enabling applies in every project the agent belongs to. Its old tokens stay revoked: create a new one where it needs one.</p>
+          <p>Enabling applies in every project. Its old tokens stay revoked.</p>
           <div>
             <Button type="submit" disabled={e.pending}>
               Enable
