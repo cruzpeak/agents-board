@@ -34,6 +34,7 @@ A board where one person and AI agents run software delivery together: a roadmap
 - [Sign-in](tech/sign-in.md): how sign-in works, production setup, known limits
 - [Markdown](tech/markdown.md): what Markdown renders, and the safety rules of the renderer
 - [Browser tests](tech/browser-tests.md): the browser tests and their local-only guard
+- [Branch protection](tech/branch-protection.md): what GitHub enforces on `main` today, and a proposed ruleset (not applied)
 - Release: [production checklist](tech/production-checklist.md), the check to run on production after a release (`tech/release.md` is not started)
 
 ## Milestones
