@@ -2,7 +2,7 @@
 type: decisions
 status: active
 owner: product
-updated: 2026-12-28
+updated: 2026-12-30
 ---
 
 # Decisions
@@ -71,6 +71,7 @@ The table keeps the columns it had in the spec. Where a row records a date, a re
 | 56 | Settled 2026-12-28: disabling an agent also revokes all of its tokens, in every project, in the same transaction. Enabling it again does not bring them back, and enabling an agent revokes any token it still holds; the owner creates new ones. This amends decision 35, where disabling only stopped the tokens while it lasted. People have no tokens. Built in `feature/m4-disable-revokes-tokens`. | n/a |
 | 57 | Settled 2026-12-28: revoking a token keeps its confirmation step (Revoke, then Confirm revoke). This amends decision 35's "revoking takes one click". Nothing to build. | n/a |
 | 58 | Settled 2026-12-28: `spike/` and `docs/archive/` stay in the public repository; they hold no credentials. Nothing to build. | n/a |
+| 59 | Settled 2026-12-30 (the owner left the choice to the coordinator): a new project keeps the four default roles, Product, Developer, QA and Approver, and does not copy the agents-factory default team. That team ([`cruzpeak/agents-factory`, `docs/blueprint/README.md`](https://github.com/cruzpeak/agents-factory/blob/f872df18855f0f4a00dea0b31e403ce1ffe1f389/docs/blueprint/README.md), "Who does what", commit `f872df1`) also has a Designer pair (Claude Code builds, a Grok bot reviews in the browser), a Tech Lead and Grok Bot as process coach, and the blueprint says it describes the process wanted while changes reach this spec through its own decisions. No stage would use the extra roles yet: the factory's Designer and Tech Lead work in discovery, before a card exists, and review in In review, which has no acting role until milestone 5 (decision 36). Decision 32's pilot uses only the four (`@grok` Product and QA, `@claude-dev` Developer, the owner Approver), and new defaults would not reach a project that already exists. A pair is two agents holding one role, so it never needs a second role. Tech Lead and Security still come as reviewer roles with milestone 5's required reviews (decision 3); whether a Designer joins them, for a design review on cards that touch the UI, is decided with milestone 5. Until then a project cannot add a role, because the screen for it is not built (section 14 of the spec, "Custom roles"). Nothing to build. | n/a |
 
 ## Not yet confirmed
 

@@ -398,7 +398,7 @@ Known limits. Each is picked up in the milestone named, or decided before it.
 | A person cannot be disabled from the interface: it also needs the Auth account banned | Before a second person signs in |
 | If Supabase Auth hangs, a page load that needs a session refresh waits about 28 seconds before sending the visitor to sign-in | When it first matters |
 | The database connection is encrypted, but the server's certificate is not verified. To be tried with Supabase's certificate authority | Milestone 4, task A2 (decision 38) |
-| Custom roles, archiving a role (which must refuse `approver`) and archiving a project have their columns but no interface | When first needed |
+| Custom roles, archiving a role (which must refuse `approver`) and archiving a project have their columns but no interface | When first needed; for custom roles, when a project first needs a role beyond the four defaults (decision 59) |
 | Nothing resets the local test database between runs; it keeps every project the tests create | When the browser tests become slow |
 | CI cannot block a merge: the repo's GitHub plan has no branch protection. The owner checks both checks are green before merging | Decision 7 may change the plan |
 | QA on PRE (section 10) needs its own environment: preview deployments are off because they would have no database. This is about agents-board's own previews; a project without a staging branch does QA on its pull request's preview (decision 37) | Milestone 6 |
