@@ -47,7 +47,7 @@ type Props = {
   /** A fact from the card's history: the last change sent it back to Refining. */
   returnedNote?: string | null
   /** What the poller starts from: the stamp route, and the stamp and last entry read before the card and its thread. */
-  live?: { url: string; stamp: string; lastEntry: number; forYou: string }
+  live?: { url: string; stamp: string; lastEntry: number; forYou: string | null } | null
   /** The card's thread as read for this page, and the `before` of the address when it shows earlier entries (null for the latest). */
   thread: {
     page: ThreadPage
@@ -462,7 +462,7 @@ export function CardView({ slug, card, holds = null, canManage, canApprove = fal
             addressees={thread.addressees}
             note={thread.note}
             resetKey={resetKey}
-            live={live ? { ...live, reload: cardHref } : undefined}
+            live={live ? { ...live, reload: cardHref } : live}
           />
         </div>
       </div>

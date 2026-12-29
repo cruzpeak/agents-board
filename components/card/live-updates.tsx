@@ -4,7 +4,7 @@ import { useRouter } from 'next/navigation'
 import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { actionRunning, busyIn, findAnchor, focusOnce, restoreAnchor, type Anchor } from '@/components/live/dom'
 import { usePoller } from '@/components/live/use-poller'
-import { cardAnnouncement, contentChanged, pollKey } from '@/lib/live/page-poll'
+import { cardAnnouncement, contentChanged, deferEffect, PAUSED_LINE, pollKey } from '@/lib/live/page-poll'
 import { DEFERRED_ANNOUNCEMENT, start, step, type PollState } from '@/lib/threads/poll'
 
 type Props = {
@@ -14,12 +14,12 @@ type Props = {
   stamp: string
   lastEntry: number
   /** The header counts this page was drawn with (`forYouKey`); a change of them alone redraws the page silently. */
-  forYou: string
+  forYou: string | null
   /** The card page's own address, for the Reload link of the no-script line. */
   reload: string
 }
 
-type LiveContext = { message: string; deferred: boolean; stopped: boolean; show: () => void; reload: string }
+type LiveContext = { message: string; deferred: boolean; stopped: boolean; paused: boolean; show: () => void; reload: string }
 const Live = createContext<LiveContext | null>(null)
 
 type Refreshing = { before: number; at: number; anchor: Anchor | null; focus: boolean }
@@ -62,6 +62,7 @@ export function LiveUpdates({ url, stamp, lastEntry, forYou, reload, children }:
   const [message, setMessage] = useState('')
   const [deferred, setDeferred] = useState(false)
   const [stopped, setStopped] = useState(false)
+  const [paused, setPaused] = useState(false)
 
   // The server drew a page: its stamp is the new baseline. Announced only when this poller asked for it.
   useLayoutEffect(() => {
@@ -95,14 +96,17 @@ export function LiveUpdates({ url, stamp, lastEntry, forYou, reload, children }:
     busy: pageIsBusy,
     submitting: () => actionRunning(ROOT),
     onRefresh: () => doRefresh(),
-    onDefer: ({ changed }) => {
-      if (!changed) return
-      setDeferred(true)
-      if (!announced.current) {
+    withLastEntry: true,
+    onDefer: ({ baselineKey, answeredKey }) => {
+      // Only a change of the content shows the button and says so; a change of the header counts alone waits silently.
+      const effect = deferEffect(baselineKey, answeredKey, announced.current)
+      if (effect.button) setDeferred(true)
+      if (effect.say) {
         announced.current = true
         setMessage(DEFERRED_ANNOUNCEMENT)
       }
     },
+    onPaused: setPaused,
     onSettled: () => {
       announced.current = false
       setDeferred(false)
@@ -115,7 +119,7 @@ export function LiveUpdates({ url, stamp, lastEntry, forYou, reload, children }:
     doRefresh(true)
   }, [doRefresh])
 
-  return <Live value={{ message, deferred: deferred && !stopped, stopped, show, reload }}>{children}</Live>
+  return <Live value={{ message, deferred: deferred && !stopped, stopped, paused: paused && !stopped, show, reload }}>{children}</Live>
 }
 
 /** The polite region (one on the page), the "stopped" line and the no-script note: in the thread header. */
@@ -128,6 +132,7 @@ export function LiveStatus() {
         {live.message}
       </p>
       <ShowNewActivity />
+      {live.paused ? <p className="ao-live">{PAUSED_LINE}</p> : null}
       {live.stopped ? <p className="ao-live ao-live-stopped">Live updates stopped. Reload the page to see changes.</p> : null}
       <noscript>
         <p className="ao-live">

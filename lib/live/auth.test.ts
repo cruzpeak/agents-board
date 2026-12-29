@@ -27,8 +27,9 @@ const readTimeout = vi.hoisted(() => vi.fn(async (db: unknown, _ms: number, run:
 vi.mock('@/lib/db/read-timeout', () => ({ withReadTimeout: readTimeout }))
 vi.mock('@/lib/env', () => ({ peekDatabaseUrl: () => undefined }))
 // The two header loaders of the render are the feature loaders' own (their auth test covers them); here they are plain values.
-vi.mock('@/lib/notifications/loaders', () => ({ loadInboxCountOrZero: async () => ({ count: 0, capped: false }) }))
-vi.mock('@/lib/threads/loaders', () => ({ loadDecisionCountOrZero: async () => 0 }))
+const counts = vi.hoisted(() => ({ inbox: vi.fn(async () => ({ count: 0, capped: false })), decisions: vi.fn(async () => 0) }))
+vi.mock('@/lib/notifications/loaders', () => ({ loadInboxCount: counts.inbox }))
+vi.mock('@/lib/threads/loaders', () => ({ loadDecisionCount: counts.decisions }))
 vi.mock('next/navigation', () => ({
   unstable_rethrow: (error: unknown) => {
     if (error instanceof Error && error.message.startsWith('NEXT_')) throw error
@@ -93,5 +94,28 @@ describe.each(entries.map((e) => [e.name, e] as const))('%s', (_name, entry) => 
     requireUser.mockResolvedValue(me)
     await entry.run().catch(() => {})
     expect(requireUser).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('loadForYou (the counts of a page\'s own render)', () => {
+  it('is the two counts as one string', async () => {
+    requireUser.mockResolvedValue(me)
+    counts.inbox.mockResolvedValueOnce({ count: 4, capped: true })
+    counts.decisions.mockResolvedValueOnce(2)
+    await expect(loaders.loadForYou()).resolves.toBe('4+.2')
+  })
+
+  it('is null, not 0.0, when either count cannot be read (the page then has no baseline for them)', async () => {
+    requireUser.mockResolvedValue(me)
+    counts.inbox.mockRejectedValueOnce(new Error('canceling statement due to statement timeout'))
+    await expect(loaders.loadForYou()).resolves.toBeNull()
+    counts.decisions.mockRejectedValueOnce(new Error('canceling statement due to statement timeout'))
+    await expect(loaders.loadForYou()).resolves.toBeNull()
+  })
+
+  it('lets a redirect through', async () => {
+    requireUser.mockResolvedValue(me)
+    counts.inbox.mockRejectedValueOnce(new Error('NEXT_REDIRECT /sign-in'))
+    await expect(loaders.loadForYou()).rejects.toThrow('NEXT_REDIRECT /sign-in')
   })
 })

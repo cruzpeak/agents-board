@@ -2,7 +2,7 @@
 type: release
 status: active
 owner: tech-lead
-updated: 2026-12-28
+updated: 2026-12-29
 ---
 
 # Production checklist
@@ -133,7 +133,7 @@ select
 
 ## The inbox and pages that refresh (milestone 4)
 
-Run this after the release that carries the owner's inbox (task A9); steps 56 to 59 belong to the release of task A9b (the board, the Decisions page and the inbox refresh themselves while open). Step 45, Sign out, stays the last step of the checklist: the steps here are numbered from 46 and are run before it. The browser tests prove the rules on a local stack against a production build; what only the real host shows is that the page is served, that the header count follows an agent's write, and that an agent's token works. Steps 47 and 48 use a token you make yourself on the Members page and a command you run in your own terminal; nobody else holds it. Use the checklist project and the agent of the earlier sections.
+Run this after the release that carries the owner's inbox (task A9) and the pages that refresh (task A9b): steps 46 to 55 follow the owner's inbox (A9) and steps 56 to 59 the pages that refresh (A9b; they need no token). Step 45, Sign out, stays the last step of the checklist: the steps here are numbered from 46 and are run before it. The browser tests prove the rules on a local stack against a production build; what only the real host shows is that the page is served, that the header count follows an agent's write, and that an agent's token works. Steps 47 and 48 use a token you make yourself on the Members page and a command you run in your own terminal; nobody else holds it. Use the checklist project and the agent of the earlier sections.
 
 | # | Step | Expected |
 |---|---|---|
@@ -147,10 +147,10 @@ Run this after the release that carries the owner's inbox (task A9); steps 56 to
 | 53 | Run the command of step 48 again (it makes a new question), open `/inbox`, then open the card and answer the new question | After the answer the header number drops without a reload, and `/inbox` no longer lists it |
 | 54 | Revoke the "inbox check" token on the Members tab, then in the terminal run `unset AGENTS_BOARD_TOKEN` | The token is listed as revoked |
 | 55 | Open `/inbox` in a window 390 pixels wide (or on a phone) | Nothing scrolls sideways; Inbox and Decisions are both in the header |
-| 56 | Open the checklist project's board in two windows. In the second, make a card "Checklist live card" | Within about ten seconds the first window shows the new card by itself, with no reload and no focus change |
-| 57 | In the first window open a card's Move control and choose a stage, then make another card in the second window | The first window does not redraw; "Show new activity" appears at the top of the page. Press it: the board redraws and the focus is on the board's heading |
-| 58 | Open `/decisions` in one window and ask a Decision on a card in another (or in the same project through the card page); then pick it in the other window | The Decisions page shows the new Decision by itself, and drops it after the pick; the header's Decisions number follows |
-| 59 | Run step 48's command again and leave `/inbox` open | The new item shows within about ten seconds and the header Inbox number goes up; then dismiss it. Open "Show older items" (an older page): it says "This page does not update by itself." |
+| 56 | Open the checklist project's board in two windows side by side. In one, make a card | Within about five seconds the other board shows it, with no reload |
+| 57 | In one board open "Move" on a card and choose a stage without pressing Move. In the other, make another card | The first board shows "Show new activity" and does not redraw until you press it or close the Move form |
+| 58 | Open the Decisions page in one window; in the other, ask a Decision on a card | Within about five seconds the Decisions page lists it, and the header's Decisions number goes up |
+| 59 | With a card page open, disable the checklist agent on the Members tab in the other window | The card page redraws by itself (Waiting on says the agent is disabled, if it waited on it). Enable the agent again |
 
 ## Signing out
 

@@ -98,6 +98,13 @@ describe('the Decisions page', () => {
     expect(html).not.toContain('data-live-region')
   })
 
+  it('with live null (the stamp could not be read) has no poller and says live updates stopped, in the poller\'s place', () => {
+    const html = renderToStaticMarkup(<DecisionsView items={[item()]} hasMore={false} live={null} />)
+    expect(html).toContain('<p class="ao-live ao-live-stopped">Live updates stopped. Reload the page to see changes.</p>')
+    expect(html).not.toContain('data-live-region')
+    expect(html).not.toContain('<noscript>')
+  })
+
   it('says it shows the oldest 200 only when there are more', () => {
     expect(render([item()], { hasMore: true })).toContain('Showing the oldest 200. Pick some to see the rest.')
     expect(render([item()])).not.toContain('Showing the oldest')

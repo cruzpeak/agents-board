@@ -1,4 +1,5 @@
 import { PickForm } from '@/components/card/thread-forms'
+import { LiveUnavailable } from '@/components/live/live-unavailable'
 import { PageLive } from '@/components/live/page-live'
 import { StatusNote } from '@/components/card/status-note'
 import { PageNotes, UntilSubmitted } from '@/components/card/use-answer'
@@ -18,7 +19,7 @@ type Props = {
   /** The address's query string, used only as a key: a new address starts a new epoch for the note (never as content). */
   resetKey?: string
   /** What the poller needs: the Decisions stamp route, the stamp and header counts the page was drawn from (read before the list). */
-  live?: { url: string; stamp: string; forYou: string; reload: string }
+  live?: { url: string; stamp: string; forYou: string | null; reload: string } | null
 }
 
 /**
@@ -31,7 +32,7 @@ export function DecisionsView({ items, hasMore, note = null, resetKey = '', live
   return (
     <PageNotes resetKey={resetKey}>
       <div className="ao-decisions-page flex flex-col gap-4">
-        {live ? <PageLive {...live} root=".ao-decisions-page" items="li.ao-decision-item" heading=".ao-decisions-page h1" /> : null}
+        {live ? <PageLive {...live} root=".ao-decisions-page" items="li.ao-decision-item" heading=".ao-decisions-page h1" /> : live === null ? <LiveUnavailable /> : null}
         <header className="flex flex-col gap-1">
           <h1 className="text-2xl font-semibold tracking-tight">Decisions</h1>
           <p className="text-ink-muted">Open Decisions in every project you can see, oldest first.</p>

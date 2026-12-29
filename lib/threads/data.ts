@@ -1218,6 +1218,8 @@ export async function projectStamp(db: Db, actor: Actor, rawSlug: string): Promi
     OPEN_ITEM_KINDS.map((k) => sql`${k}`),
     sql`, `,
   )
+  // The subqueries below name the outer project as `${projects.id}`: Drizzle renders it qualified (`"projects"."id"`), and that is
+  // what keeps `c.project_id = ...` from binding to the subquery's own column. Do not shorten it to a bare column name.
   const [row] = await db
     .select({
       stamp: sql<string>`md5(concat_ws('|',
@@ -1337,9 +1339,11 @@ const EMPTY_DECISIONS_STAMP = createHash('md5').update('|').digest('hex')
 
 /**
  * The Decisions page's stamp for the actor (task A9b): one md5 over the rows `listOpenDecisions` would list (its predicate and
- * order, at most INBOX_LIMIT + 1 rows): entry id, the card's version, the project's `updated_at` and the asker's `updated_at`;
- * plus the projects where the actor holds the enabled Approver role (the pick forms), by project id, role id and role
- * `updated_at`. Only ids, integers and times enter the hash. A disabled or unknown actor gets the stamp of an empty list. One
+ * order, at most INBOX_LIMIT + 1 rows): entry id, the card's version, the md5 of the project's name and the asker's
+ * `updated_at`; plus the projects (not archived) where the actor holds the enabled Approver role (the pick forms), by project id,
+ * role id and role `updated_at`. The project enters as the md5 of its name, not as `projects.updated_at`: a card created in the
+ * project moves that, and the page does not show it. The output carries no name, only the md5 of the whole input. Only ids,
+ * integers, times and that md5 enter the hash. A disabled or unknown actor gets the stamp of an empty list. One
  * statement; `card_entries_open_decisions_idx` serves the rows.
  */
 export async function decisionsStamp(db: Db, actor: Actor): Promise<{ stamp: string }> {
@@ -1348,7 +1352,7 @@ export async function decisionsStamp(db: Db, actor: Actor): Promise<{ stamp: str
   const asker = alias(users, 'asker')
   const rows = db
     .select({
-      x: sql<string>`${cardEntries.id}::text || ':' || ${cards.version}::text || ':' || extract(epoch from ${projects.updatedAt})::text || ':' || extract(epoch from ${asker.updatedAt})::text`.as('x'),
+      x: sql<string>`${cardEntries.id}::text || ':' || ${cards.version}::text || ':' || md5(${projects.name}) || ':' || extract(epoch from ${asker.updatedAt})::text`.as('x'),
     })
     .from(cardEntries)
     .innerJoin(cards, and(eq(cards.id, cardEntries.cardId), isNull(cards.archivedAt)))
@@ -1368,6 +1372,7 @@ export async function decisionsStamp(db: Db, actor: Actor): Promise<{ stamp: str
           join public.project_roles r on r.id = pmr.role_id
           join public.project_members pm on pm.id = pmr.member_id
           join public.users me on me.id = pm.user_id
+          join public.projects ap on ap.id = pmr.project_id and ap.archived_at is null
           where pm.user_id = ${actor.id}::uuid and me.disabled_at is null and r.key = ${APPROVER_KEY} and r.archived_at is null)
       ))`,
     })

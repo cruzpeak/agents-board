@@ -3,8 +3,7 @@ import { unstable_rethrow } from 'next/navigation'
 import { cache } from 'react'
 import { requireUser } from '@/lib/auth/dal'
 import { getDb } from '@/lib/db/client'
-import { describeDbError, secretsFromUrl } from '@/lib/db/connection'
-import { peekDatabaseUrl } from '@/lib/env'
+import { describeDbError } from '@/lib/db/connection'
 import { withReadTimeout } from '@/lib/db/read-timeout'
 import { STAMP_TIMEOUT_MS } from '@/lib/live/limits'
 import { COUNT_TIMEOUT_MS } from '@/lib/notifications/limits'
@@ -89,7 +88,8 @@ export async function loadDecisionCountOrZero(): Promise<number> {
     return await loadDecisionCount()
   } catch (error) {
     unstable_rethrow(error)
-    console.error(`decision count failed: ${describeDbError(error, secretsFromUrl(peekDatabaseUrl()))}`)
+    // Name and code only (as the inbox count and the routes log): the message of a cancelled statement holds nothing the log needs.
+    console.error(`decision count failed: ${describeDbError(error, null)}`)
     return 0
   }
 }

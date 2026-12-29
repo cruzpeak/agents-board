@@ -64,6 +64,13 @@ const page = (entries: ThreadEntry[], over: Partial<ThreadPage> = {}): ThreadPag
 const render = (p: ThreadPage, before: number | null = null) => renderToStaticMarkup(<ThreadSection slug="p" cardNumber={3} page={p} before={before} />)
 
 describe('the thread section', () => {
+  it('with live null (the stamp could not be read) has no poller and says live updates stopped, in the poller\'s place', () => {
+    const html = renderToStaticMarkup(<ThreadSection slug="p" cardNumber={3} page={page([event(1, 'blocked', { body: 'Waiting' })])} before={null} live={null} />)
+    expect(html).toContain('<p class="ao-live ao-live-stopped">Live updates stopped. Reload the page to see changes.</p>')
+    expect(html).not.toContain('data-live-region')
+    expect(html).not.toContain('<noscript>')
+  })
+
   it('is the Thread region with an h4 and an id per entry, oldest first', () => {
     const html = render(page([handoff(1, { kind: 'create', fromStage: null, fromRole: null }), handoff(2), event(3, 'blocked', { body: 'Waiting' })]))
     expect(html).toContain('<section id="thread" class="ao-surface ao-threadsheet" aria-labelledby="thread-heading">')

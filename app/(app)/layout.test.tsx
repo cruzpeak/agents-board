@@ -14,7 +14,8 @@ vi.mock('@/lib/projects/loaders', () => ({ loadProjectsOrEmpty: vi.fn(async () =
 vi.mock('@/lib/db/client', () => ({ getDb: () => ({}) }))
 vi.mock('@/lib/db/read-timeout', () => ({ withReadTimeout: async (db: unknown, _ms: number, run: (db: unknown) => Promise<unknown>) => run(db) }))
 vi.mock('@/lib/auth/actions', () => ({ signOut: async () => {} }))
-vi.mock('@/lib/db/connection', () => ({ describeDbError: (e: unknown) => `redacted ${(e as Error).name}`, secretsFromUrl: () => [] }))
+const described = vi.hoisted(() => ({ run: vi.fn((e: unknown, _secrets: unknown) => `redacted ${(e as Error).name}`) }))
+vi.mock('@/lib/db/connection', () => ({ describeDbError: described.run, secretsFromUrl: () => [] }))
 vi.mock('@/lib/env', () => ({ peekDatabaseUrl: () => undefined }))
 vi.mock('next/navigation', () => ({
   usePathname: () => '/projects',
@@ -66,6 +67,12 @@ describe('the shell and the count of Decisions', () => {
     expect(html).toContain('<p>page</p>')
     expect(console.error).toHaveBeenCalledTimes(1)
     expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain('secret')
+  })
+
+  it('logs the name and code of a failed count only, never a message (describeDbError is given no secrets to strip)', async () => {
+    count.run.mockRejectedValue(new Error('boom'))
+    await expect(loadDecisionCountOrZero()).resolves.toBe(0)
+    expect(described.run).toHaveBeenCalledWith(expect.any(Error), null)
   })
 
   it('loadDecisionCountOrZero is 0 for a failure, and rethrows a redirect instead of swallowing it', async () => {

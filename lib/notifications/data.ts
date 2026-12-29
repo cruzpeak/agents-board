@@ -426,7 +426,7 @@ export function inboxPageQuery(db: Db, actor: Actor, o: { before?: InboxPageCurs
   // hides its items (`openInboxCore`'s condition on `cards.archived_at`): here it is the lookup's, so an item of an archived card
   // finds no card and is not listed.
   const card = db
-    .select({ number: cards.number, title: cards.title, stageKey: projectStages.key, stageName: projectStages.name, version: cards.version })
+    .select({ number: cards.number, title: cards.title, stageKey: projectStages.key, stageName: projectStages.name, version: cards.version, stageUpdatedAt: projectStages.updatedAt })
     .from(cards)
     .innerJoin(projectStages, eq(projectStages.id, cards.stageId))
     .where(and(eq(cards.projectId, notifications.projectId), eq(cards.id, notifications.cardId), isNull(cards.archivedAt)))
@@ -509,8 +509,9 @@ export function inboxPageQuery(db: Db, actor: Actor, o: { before?: InboxPageCurs
       closerKind: entry.closerKind,
       viaKey: via.key,
       viaName: via.name,
-      // For the stamp only (`inboxStamp`): ids, the card's version, states and times. Never a name or a text.
-      stampText: sql<string>`${notifications.id}::text || ':' || ${notifications.cause} || ':' || ${card.version}::text || ':' || ${entry.stampText} || ':' || extract(epoch from ${projects.updatedAt})::text || ':' || coalesce(extract(epoch from ${via.updatedAt})::text, '')`.as('stamp_text'),
+      // For the stamp only (`inboxStamp`): ids, the card's version, states and times, and the md5 of the project's name (the page shows
+      // it; card creation moves `projects.updated_at`, which the page does not show). Never a name or a text itself.
+      stampText: sql<string>`${notifications.id}::text || ':' || ${notifications.cause} || ':' || ${card.version}::text || ':' || extract(epoch from ${card.stageUpdatedAt})::text || ':' || ${entry.stampText} || ':' || md5(${projects.name}) || ':' || coalesce(extract(epoch from ${via.updatedAt})::text, '')`.as('stamp_text'),
     })
     .from(notifications)
     .innerJoin(projects, eq(projects.id, notifications.projectId))
@@ -527,10 +528,15 @@ export function inboxPageQuery(db: Db, actor: Actor, o: { before?: InboxPageCurs
  * The inbox page's stamp, newest page only (task A9b; no cursor argument: an older page is never stamped): one md5 over the rows of
  * `inboxPageQuery(db, actor, { limit: INBOX_PAGE_DEFAULT })` (the page's own statement as a subquery, so the same plan and the same
  * visibility rules; 51 rows at most): per row the notification id and cause, the card's version (title and stage), the entry's
- * closed and removed state, and the `updated_at` of the author, the closer, the addressee, the addressed role, the project and the
- * role the item came through; plus the ids of the roles the actor holds (what the Answer button depends on). Only ids, states and
+ * closed and removed state, and the `updated_at` of the author, the closer, the addressee, the addressed role and the
+ * role the item came through, the stage's `updated_at` and the md5 of the project's name; plus the ids of the roles the actor holds (what the Answer button depends on). Only ids, states and
  * times enter the hash: no name, no text. The header's count travels beside it in `forYou`. Cost: the page's own: the first 51
  * visible open items plus every hidden item in front of them (`notifications_user_open_recent_idx`).
+ *
+ * What an item shows moves the stamp: the card's title and stage (the card's `version`), the stage's name (the stage's `updated_at`),
+ * the project's name (its md5: card creation moves `projects.updated_at` and must not redraw this page), the role names and people
+ * it names (their `updated_at`). The output carries no name: only the md5 of the whole input. The held roles leave out archived
+ * roles and archived projects, as the page's own `heldRoleIdsIn` does.
  */
 export async function inboxStamp(db: Db, actor: Actor): Promise<{ stamp: string }> {
   if (!parseUuid(actor.id)) return { stamp: EMPTY_INBOX_STAMP }
@@ -543,6 +549,8 @@ export async function inboxStamp(db: Db, actor: Actor): Promise<{ stamp: string 
           from public.project_member_roles mr
           join public.project_members pm on pm.id = mr.member_id
           join public.users me on me.id = pm.user_id and me.disabled_at is null
+          join public.project_roles hr on hr.id = mr.role_id and hr.archived_at is null
+          join public.projects hp on hp.id = mr.project_id and hp.archived_at is null
           where pm.user_id = ${actor.id}::uuid)
       ))`,
     })

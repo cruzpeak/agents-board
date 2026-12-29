@@ -221,6 +221,38 @@ test('the newest inbox page redraws when an item is seeded, and a dismissed note
   await expect(page.locator('[data-live-region]')).toHaveCount(0)
 })
 
+// ---------------------------------------------------------------- 4b
+
+test('an open Dismiss confirm with focus in it holds the inbox redraw behind "Show new activity"; closing it lets the redraw through', async ({ page }) => {
+  const { slug } = await projectWithCards(page, 'Confirm', 2)
+  // A question asks before it is dismissed: its Dismiss is a disclosure with a confirm button inside.
+  const first = await seedItem(slug, 1, { cause: 'question', blocking: true })
+  seededItems.push(first.id)
+  await page.goto('/inbox')
+  const item = (card: number, entry: number) => page.locator(`li[data-item="${slug}/${card}/${entry}"]`)
+  await expect(item(1, first.entry)).toBeVisible()
+  const summary = item(1, first.entry).locator('details > summary')
+  const confirm = item(1, first.entry).locator('details form button[type="submit"]')
+  await summary.click()
+  await confirm.focus()
+  await expect(confirm).toBeFocused()
+
+  // Something changes elsewhere: a new item for another card.
+  const second = await seedItem(slug, 2, { cause: 'answer' })
+  seededItems.push(second.id)
+  await expect(showNew(page)).toBeVisible(POLL)
+  await expect(region(page)).toHaveText('New activity on this page. Use Show new activity at the top of the page to see it.')
+  // Held: more than one more poll later the page is not redrawn, and the confirm is still open with focus in it.
+  await page.waitForTimeout(6000)
+  await expect(item(2, second.entry)).toHaveCount(0)
+  await expect(confirm).toBeVisible()
+  await expect(confirm).toBeFocused()
+  // Closing the disclosure ends the wait: the page redraws by itself (checked once a second, no request) and the button goes.
+  await summary.click()
+  await expect(item(2, second.entry)).toBeVisible(POLL)
+  await expect(showNew(page)).toHaveCount(0)
+})
+
 // ---------------------------------------------------------------- 5
 
 test('the header Inbox count goes up on an open board and card page when an item is seeded in another project, and the card page says nothing about it', async ({ page }) => {
@@ -365,12 +397,22 @@ test('a failing stamp route (503) makes no redraw, and the next requests come at
     await expect.poll(() => seen.length).toBe(expected)
     await settle(page)
   }
+  const paused = page.locator('p.ao-live', { hasText: 'Live updates are paused. This page will try again.' })
   await advanceTo(1, 5000)
   await advanceTo(2, 10_000)
+  await expect(paused, 'two failures in a row say nothing').toHaveCount(0)
   await advanceTo(3, 20_000)
+  // The third failed poll in a row: the quiet line, in the poller's place, and no announcement.
+  await expect(paused).toBeVisible()
   await advanceTo(4, 40_000)
   await advanceTo(5, 60_000)
   await expect(boardCards(page)).toHaveCount(1)
   await expect(region(page)).toHaveText('')
   await expect(showNew(page)).toHaveCount(0)
+  await expect(paused).toBeVisible()
+  // The route answers again: the next poll succeeds, the line goes, and the card made behind the page's back shows.
+  await page.unroute('**/api/web/projects/*/stamp')
+  await page.clock.runFor(60_000)
+  await expect(boardCards(page)).toHaveCount(2, POLL)
+  await expect(paused).toHaveCount(0)
 })

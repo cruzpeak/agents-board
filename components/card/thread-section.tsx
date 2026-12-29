@@ -10,6 +10,7 @@ import {
 } from '@/lib/threads/actions'
 import type { Addressees, ThreadEntry, ThreadPage } from '@/lib/threads/data'
 import { addresseeOptions, holdsText, threadUrl } from '@/lib/threads/thread-page'
+import { LiveUnavailable } from '@/components/live/live-unavailable'
 import { LiveStatus, LiveUpdates, ShowNewActivity } from './live-updates'
 import { StatusNote } from './status-note'
 import { AskDecisionForm, ThreadComposer } from './thread-forms'
@@ -39,7 +40,7 @@ type Props = {
   /** Changes after each success that leaves the page, so an answer given before it is not shown beside the new note. */
   resetKey?: string
   /** The stamp route, and the stamp and last entry this page was drawn from (read before the thread). */
-  live?: { url: string; stamp: string; lastEntry: number; forYou: string; reload: string }
+  live?: { url: string; stamp: string; lastEntry: number; forYou: string | null; reload: string } | null
 }
 
 /**
@@ -86,7 +87,7 @@ export function ThreadSection({ slug, cardNumber, page, before: asked, canWrite 
               : `${lastNumber} ${lastNumber === 1 ? 'entry' : 'entries'}`}
           </p>
         </div>
-        <LiveStatus />
+        {live === null ? <LiveUnavailable /> : <LiveStatus />}
         {hasEarlier && first ? (
           <p>
             <Link href={threadUrl(slug, cardNumber, first.number)} className="ao-link ao-link-target">

@@ -60,7 +60,14 @@ describe('the inbox view', () => {
     expect(html).toContain('This page does not update by itself. Show the newest items to see new ones.')
   })
 
-  it('a newest page given no `live` (no stamp read) renders none', () => {
+  it('a newest page given no `live` renders none', () => {
     expect(render({ older: false })).not.toContain('data-live-region')
+  })
+
+  it('a newest page whose stamp could not be read (`live` null) has no poller and says live updates stopped', () => {
+    const html = renderToStaticMarkup(<InboxView items={[item]} openCount={1} openCountCapped={false} olderHref={null} older={false} live={null} />)
+    expect(html).toContain('<p class="ao-live ao-live-stopped">Live updates stopped. Reload the page to see changes.</p>')
+    expect(html).not.toContain('data-live-region')
+    expect(html).not.toContain('<noscript>')
   })
 })

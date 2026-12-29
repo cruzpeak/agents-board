@@ -16,6 +16,27 @@ describe('isPublicPath', () => {
     }
   })
 
+  it('protects the encoded look-alikes of the stamp paths: %2e%2e, %2F, an encoded slash before `web`', () => {
+    for (const p of [
+      '/api/web/projects/a/%2e%2e/v1/me',
+      '/api/web/projects/a/%2E%2E/v1/me',
+      '/api/web/projects/%2e%2e/%2e%2e/v1/me',
+      '/api/web/projects/a%2Fstamp',
+      '/api/web%2Fdecisions/stamp',
+      '/api/web%2Fprojects/a/stamp',
+      '/api%2Fweb/decisions/stamp',
+      '/api%2Fweb%2Fdecisions%2Fstamp',
+      '/api%2fweb/inbox/stamp',
+      '/api/web/decisions%2Fstamp',
+      '/api/web/inbox/stamp%2F',
+      '/api/web/%2e%2e/v1/me',
+      '/api/web/%2e%2e/mcp',
+      '/api/web/decisions/stamp%00',
+    ]) {
+      expect(isPublicPath(p), p).toBe(false)
+    }
+  })
+
   it('protects look-alikes and tricks of the agent API paths (case-sensitive, no empty, dot or encoded segment)', () => {
     for (const p of [
       '/api/v1',

@@ -2,9 +2,9 @@
 
 import { useRouter } from 'next/navigation'
 import { useCallback, useLayoutEffect, useRef, useState } from 'react'
-import { contentChanged, PAGE_ANNOUNCEMENT, PAGE_DEFERRED_ANNOUNCEMENT, pollKey } from '@/lib/live/page-poll'
+import { contentChanged, deferEffect, PAGE_ANNOUNCEMENT, PAGE_DEFERRED_ANNOUNCEMENT, PAUSED_LINE, pollKey } from '@/lib/live/page-poll'
 import { start, step, type PollState } from '@/lib/threads/poll'
-import { actionRunning, busyIn, findAnchor, focusOnce, restoreAnchor, type Anchor } from './dom'
+import { actionRunning, busyIn, findAnchor, focusInOpenDisclosure, focusOnce, restoreAnchor, type Anchor } from './dom'
 import { usePoller } from './use-poller'
 
 type Props = {
@@ -12,8 +12,8 @@ type Props = {
   url: string
   /** What this page was drawn from (read before the page's own data). */
   stamp: string
-  /** The header counts this page was drawn with (`forYouKey`). */
-  forYou: string
+  /** The header counts this page was drawn with (`forYouKey`); null when they could not be read while it rendered (the poller adopts the first answer's). */
+  forYou: string | null
   /** The page's own address, for the Reload link of the no-script line. */
   reload: string
   /** The page's container: the busy rule and the submit check look inside it. */
@@ -22,6 +22,8 @@ type Props = {
   items: string
   /** The heading focus goes to after "Show new activity". */
   heading: string
+  /** The page is also busy while focus is inside an open disclosure of one of its items (the inbox: a Dismiss disclosure or an open confirm). */
+  disclosures?: boolean
 }
 
 type Refreshing = { at: number; anchor: Anchor | null; focus: boolean }
@@ -36,7 +38,7 @@ const REFRESH_WINDOW_MS = 15000
  * that holds something typed or has focus, the stopped line, and the no-script note. It moves no focus on an automatic redraw. A change
  * of the header counts alone redraws silently, and waits silently while the page is busy.
  */
-export function PageLive({ url, stamp, forYou, reload, root, items, heading }: Props) {
+export function PageLive({ url, stamp, forYou, reload, root, items, heading, disclosures = false }: Props) {
   const router = useRouter()
   const state = useRef<PollState>(start({ stamp: pollKey(stamp, forYou), lastEntry: 0 }))
   const refreshing = useRef<Refreshing | null>(null)
@@ -44,6 +46,7 @@ export function PageLive({ url, stamp, forYou, reload, root, items, heading }: P
   const [message, setMessage] = useState('')
   const [deferred, setDeferred] = useState(false)
   const [stopped, setStopped] = useState(false)
+  const [paused, setPaused] = useState(false)
 
   // The server drew the page: its stamp is the new baseline. Announced only when this poller asked for the redraw.
   useLayoutEffect(() => {
@@ -73,17 +76,19 @@ export function PageLive({ url, stamp, forYou, reload, root, items, heading }: P
   usePoller({
     url,
     state,
-    busy: () => busyIn(root),
+    busy: () => busyIn(root) || (disclosures && focusInOpenDisclosure(root)),
     submitting: () => actionRunning(root),
     onRefresh: () => doRefresh(),
-    onDefer: ({ changed }) => {
-      if (!changed) return
-      setDeferred(true)
-      if (!announced.current) {
+    onDefer: ({ baselineKey, answeredKey }) => {
+      // Only a change of the content shows the button and says so; a change of the header counts alone waits silently.
+      const effect = deferEffect(baselineKey, answeredKey, announced.current)
+      if (effect.button) setDeferred(true)
+      if (effect.say) {
         announced.current = true
         setMessage(PAGE_DEFERRED_ANNOUNCEMENT)
       }
     },
+    onPaused: setPaused,
     onSettled: () => {
       announced.current = false
       setDeferred(false)
@@ -108,6 +113,7 @@ export function PageLive({ url, stamp, forYou, reload, root, items, heading }: P
           </button>
         </p>
       ) : null}
+      {paused && !stopped ? <p className="ao-live">{PAUSED_LINE}</p> : null}
       {stopped ? <p className="ao-live ao-live-stopped">Live updates stopped. Reload the page to see changes.</p> : null}
       <noscript>
         <p className="ao-live">

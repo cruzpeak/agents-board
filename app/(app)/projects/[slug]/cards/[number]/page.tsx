@@ -5,6 +5,7 @@ import { requireUser } from '@/lib/auth/dal'
 import { doneNote as cardDoneNote, removedNote, returnedNote, savedNote } from '@/lib/cards/card-page'
 import { loadCard } from '@/lib/cards/loaders'
 import { loadForYou } from '@/lib/live/loaders'
+import { readStamp } from '@/lib/live/read-stamp'
 import { loadProject } from '@/lib/projects/loaders'
 import { loadAddressees, loadCardStamp, loadOpenHolds, loadThreadEntry, loadThreadPage } from '@/lib/threads/loaders'
 import { parseBefore, threadNote } from '@/lib/threads/thread-page'
@@ -30,10 +31,11 @@ export default async function CardPage({ params, searchParams }: Props) {
   // One key for the whole address: any parameter that can carry a note starts a new epoch for what the forms and notes show.
   const addressKey = JSON.stringify(Object.entries(query).sort(([a], [b]) => a.localeCompare(b)))
   // The stamp is read first: a write that lands between this and the reads below shows up as a different stamp on the next poll, never as a lost change.
-  const stamp = await loadCardStamp(slug, number)
+  // A stamp that cannot be read (it ran over its bound) leaves the card drawn without a poller, with the quiet "stopped" line.
+  const stamp = await readStamp('card', () => loadCardStamp(slug, number))
   const forYou = await loadForYou()
   const result = await loadCard(slug, number)
-  if (!result.ok || !stamp.ok) notFound()
+  if (!result.ok || (stamp !== null && !stamp.ok)) notFound()
   const card = result.value
 
   // The thread's page: the latest entries, or the ones before `before`. An address that cannot be read as an entry number
@@ -66,7 +68,7 @@ export default async function CardPage({ params, searchParams }: Props) {
       removedNote={removedNote(card, removed)?.message ?? null}
       doneNote={cardDoneNote(card, did, v)}
       resetKey={addressKey}
-      live={{ url: `/api/web/cards/${encodeURIComponent(slug)}/${card.number}/stamp`, stamp: stamp.value.stamp, lastEntry: stamp.value.lastEntry, forYou }}
+      live={stamp?.ok ? { url: `/api/web/cards/${encodeURIComponent(slug)}/${card.number}/stamp`, stamp: stamp.value.stamp, lastEntry: stamp.value.lastEntry, forYou } : null}
       returnedNote={returnedNote(card)}
       thread={{
         page: thread.value,

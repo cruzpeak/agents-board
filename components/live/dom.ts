@@ -22,6 +22,16 @@ export function busyIn(rootSelector: string): boolean {
   return isBusy(Array.from(root.querySelectorAll('form textarea, form input, form select')).map(factsOf), focused)
 }
 
+/**
+ * Focus is inside an open disclosure (`details[open]`, its summary included) of the page. On the inbox that is a Dismiss disclosure
+ * or an open, focused confirm: a redraw could take the item, and the confirm with it, from under the person's hands.
+ */
+export function focusInOpenDisclosure(rootSelector: string): boolean {
+  const active = document.activeElement
+  if (!active || active === document.body) return false
+  return active.closest(`${rootSelector} details[open]`) !== null
+}
+
 /** A submit is running in this page (its button is disabled while the action runs): the page is about to be redrawn by that action. */
 export function actionRunning(rootSelector: string): boolean {
   return document.querySelector(`${rootSelector} form button[type="submit"][disabled], ${rootSelector} form button[type="submit"][aria-disabled="true"]`) !== null

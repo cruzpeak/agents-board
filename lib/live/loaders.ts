@@ -1,12 +1,13 @@
 import 'server-only'
 import { cache } from 'react'
+import { unstable_rethrow } from 'next/navigation'
 import { requireUser } from '@/lib/auth/dal'
 import { getDb } from '@/lib/db/client'
 import { withReadTimeout } from '@/lib/db/read-timeout'
 import type { Db } from '@/lib/db/types'
 import { countInboxAll, inboxStamp } from '@/lib/notifications/data'
-import { loadInboxCountOrZero } from '@/lib/notifications/loaders'
-import { loadDecisionCountOrZero } from '@/lib/threads/loaders'
+import { loadInboxCount } from '@/lib/notifications/loaders'
+import { loadDecisionCount } from '@/lib/threads/loaders'
 import { cardStamp, countDecisionsToPick, decisionsStamp, projectStamp } from '@/lib/threads/data'
 import type { Actor } from '@/lib/projects/data'
 import { STAMP_TIMEOUT_MS } from './limits'
@@ -30,14 +31,20 @@ async function forYouIn(tx: Db, user: Actor): Promise<string> {
 
 /**
  * The header counts for a page's own render (cached per render): the same cached loaders the shell reads, so the header and the page
- * share one read of each count. A count that cannot be read gives the shell's fallback (0), so the page still renders and the next poll
- * either matches or fails.
+ * share one read of each count (a failed one is cached too, so it is not read twice). When either count cannot be read the answer is
+ * null, not a made-up 0.0: the page then has no baseline for the counts, and its poller adopts the first answer's without a redraw
+ * (otherwise a page drawn with 0.0 would redraw every poll, and fail the same way each time). The shell logs the failure.
  */
-export const loadForYou = cache(async (): Promise<string> => {
+export const loadForYou = cache(async (): Promise<string | null> => {
   await requireUser()
-  const inbox = await loadInboxCountOrZero()
-  const decisions = await loadDecisionCountOrZero()
-  return forYouKey(inbox, decisions)
+  try {
+    const inbox = await loadInboxCount()
+    const decisions = await loadDecisionCount()
+    return forYouKey(inbox, decisions)
+  } catch (error) {
+    unstable_rethrow(error)
+    return null
+  }
 })
 
 /** The project board's poll: its stamp and the header counts. A project the viewer cannot see, an archived or an unknown one: not-found. */

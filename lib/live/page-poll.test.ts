@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { MAX_BACKOFF_MS, POLL_MS, start, step, type PollEvent, type PollOutcome, type PollState } from '@/lib/threads/poll'
-import { cardAnnouncement, contentChanged, forYouKey, nextDelay, pollKey, readLiveBody } from './page-poll'
+import { adoptsCounts, cardAnnouncement, contentChanged, deferEffect, forYouKey, isPaused, nextDelay, PAUSED_AFTER_FAILURES, pollKey, readLiveBody, UNKNOWN_FOR_YOU } from './page-poll'
 
 describe('forYouKey', () => {
   it('joins the Inbox count, a "+" when it is capped, and the Decisions count', () => {
@@ -71,8 +71,17 @@ describe('nextDelay (the minimum gap)', () => {
 
 describe('readLiveBody', () => {
   it('reads a stamp and forYou, with or without lastEntry', () => {
-    expect(readLiveBody({ stamp: 'a', forYou: '1.0' })).toEqual({ stamp: 'a', forYou: '1.0', lastEntry: null })
+    expect(readLiveBody({ stamp: 'a', forYou: '1.0' })).toEqual({ stamp: 'a', forYou: '1.0', lastEntry: 0 })
     expect(readLiveBody({ stamp: 'a', forYou: '1.0', lastEntry: 4 })).toEqual({ stamp: 'a', forYou: '1.0', lastEntry: 4 })
+    expect(readLiveBody({ stamp: 'a', forYou: '1.0', lastEntry: 4 }, true)).toEqual({ stamp: 'a', forYou: '1.0', lastEntry: 4 })
+  })
+
+  it('on the card page a body without lastEntry is an error, never a 0', () => {
+    expect(readLiveBody({ stamp: 'a', forYou: '1.0' }, true)).toBeNull()
+    expect(readLiveBody({ stamp: 'a', forYou: '1.0', lastEntry: '4' }, true)).toBeNull()
+    expect(readLiveBody({ stamp: 'a', forYou: '1.0', lastEntry: -1 }, true)).toBeNull()
+    expect(readLiveBody({ stamp: 'a', forYou: '1.0', lastEntry: 1.5 }, true)).toBeNull()
+    expect(readLiveBody({ stamp: 'a', forYou: '1.0', lastEntry: null }, true)).toBeNull()
   })
 
   it('a body of the wrong shape, or an older release\'s without forYou, is null (an error, never a change)', () => {
@@ -82,6 +91,46 @@ describe('readLiveBody', () => {
     expect(readLiveBody({})).toBeNull()
     expect(readLiveBody(null)).toBeNull()
     expect(readLiveBody('x')).toBeNull()
+  })
+})
+
+describe('deferEffect (a change that waits because the page is busy)', () => {
+  it('a content change shows the button and says so once', () => {
+    expect(deferEffect(pollKey('a', '1.0'), pollKey('b', '1.0'), false)).toEqual({ button: true, say: true })
+    expect(deferEffect(pollKey('a', '1.0'), pollKey('b', '1.0'), true)).toEqual({ button: true, say: false })
+    expect(deferEffect(pollKey('a', '1.0'), pollKey('b', '2.0'), false)).toEqual({ button: true, say: true })
+  })
+
+  it('a change of the header counts alone waits silently: no button, no sentence', () => {
+    expect(deferEffect(pollKey('a', '1.0'), pollKey('a', '2.0'), false)).toEqual({ button: false, say: false })
+    expect(deferEffect(pollKey('a', '1.0'), pollKey('a', '1.1'), true)).toEqual({ button: false, say: false })
+  })
+
+  it('with no answer seen there is nothing to show', () => {
+    expect(deferEffect(pollKey('a', '1.0'), null, false)).toEqual({ button: false, say: false })
+  })
+})
+
+describe('adoptsCounts (a page drawn without a count)', () => {
+  it('has a key with no counts that is not one forYouKey makes', () => {
+    expect(pollKey('a', null)).toBe(`a|${UNKNOWN_FOR_YOU}`)
+    expect(forYouKey({ count: 0, capped: false }, 0)).not.toBe(UNKNOWN_FOR_YOU)
+  })
+
+  it('adopts the first answer\'s counts when the content is the same: no redraw', () => {
+    expect(adoptsCounts(pollKey('a', null), pollKey('a', '3.1'))).toBe(true)
+  })
+
+  it('does not adopt when the content changed (that is a real change), nor when the counts were known', () => {
+    expect(adoptsCounts(pollKey('a', null), pollKey('b', '3.1'))).toBe(false)
+    expect(adoptsCounts(pollKey('a', '0.0'), pollKey('a', '3.1'))).toBe(false)
+  })
+})
+
+describe('isPaused', () => {
+  it('is true from the third failed poll in a row', () => {
+    expect(PAUSED_AFTER_FAILURES).toBe(3)
+    expect([0, 1, 2, 3, 4].map(isPaused)).toEqual([false, false, false, true, true])
   })
 })
 

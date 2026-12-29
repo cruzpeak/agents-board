@@ -5,8 +5,10 @@ import * as schema from '@/lib/db/schema'
 import { addAgent, disableUser, enableUser, setMemberRoles } from '@/lib/members/data'
 import { renameProject } from '@/lib/projects/data'
 import { answerQuestion, askQuestion, pickOption, postComment, projectStamp, removeEntryText, withdrawDecision, withdrawQuestion } from '@/lib/threads/data'
+import { dismissNotification } from '@/lib/notifications/data'
 import { decide } from './decisions-support'
 import { sql } from './helpers'
+import { bulkItems, nworld } from './notifications-support'
 import { backdate, statementsOf, trailOf } from './stamp-support'
 import { O, cardRow, inRollback, world, type Tx, type World } from './threads-support'
 
@@ -123,6 +125,19 @@ describe('projectStamp', () => {
       await tx.execute(dsql`update public.project_stages set name = 'Elsewhere' where project_id = ${w.other.id} and key = 'backlog'`)
       await renameProject(tx, o, w.other.slug, { name: 'Other two', description: '' })
       await disableUser(tx, o, w.elsewhere.id)
+      expect(await read(tx, w)()).toBe(before)
+    })
+  })
+
+  it('does not change after a dismiss (an inbox item closes; the board shows nothing of it)', async () => {
+    await inRollback(async (tx) => {
+      const w = await nworld(tx)
+      await backdate(tx, w)
+      const [entry] = await bulkItems(tx, w, w.card, w.owner, 1)
+      const before = await read(tx, w)()
+      expect((await dismissNotification(tx, O(w), w.slug, w.card, entry!)).ok).toBe(true)
+      const [still] = await tx.execute<{ n: number }>(dsql`select count(*)::int as n from public.notifications where user_id = ${w.owner}::uuid and closed_at is null`)
+      expect(still!.n, 'the item is dismissed').toBe(0)
       expect(await read(tx, w)()).toBe(before)
     })
   })

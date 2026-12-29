@@ -140,6 +140,19 @@ async function bulkHidden(cardId: string, projectId: string, count: number, user
   })
 }
 
+/** `count` open `question` items (each addressed to a role: an open tag is unique per card) for `userId` on a visible card, each through `roleId`, a role `userId` does not hold: hidden by a lost role. */
+async function bulkLostRole(cardId: string, projectId: string, roleId: string, count: number, userId: string) {
+  await sql.begin(async (tx) => {
+    await tx`set local session_replication_role = replica`
+    await tx`
+      with c as (update public.cards set last_entry_number = last_entry_number + ${count}::int where id = ${cardId}::uuid returning id, last_entry_number as last),
+      e as (insert into public.card_entries (project_id, card_id, number, kind, author_user_id, body)
+        select ${projectId}::uuid, c.id, c.last - ${count}::int + g, 'comment', ${agent}::uuid, 'bulk' from c, generate_series(1, ${count}::int) g returning id, card_id)
+      insert into public.notifications (project_id, user_id, card_id, entry_id, cause, via_role_id, created_at)
+      select ${projectId}::uuid, ${userId}::uuid, e.card_id, e.id, 'question', ${roleId}::uuid, now() + (random() * interval '1 hour') from e`
+  })
+}
+
 const roleOf = async (projectId: string, key: string) => (await sql<{ id: string }[]>`select id from public.project_roles where project_id = ${projectId}::uuid and key = ${key}`)[0]!.id
 
 beforeAll(async () => {
@@ -256,6 +269,20 @@ describe('the inbox\'s stamp and count', () => {
     await bulkHidden(hidden.cardId, hidden.projectId, 100_000, m!.id)
     await measure('countInboxAll (every one of 100,000 open rows hidden)', () => countInboxAll(db, { id: m!.id }), [], 2000)
     await measure('inboxStamp (every one of 100,000 open rows hidden)', () => inboxStamp(db, { id: m!.id }), [], 2000)
+  }, 600_000)
+
+  it('a member whose 100,000 hidden rows are half archived-card and half lost-role (a share of each kind): the count and the stamp, reported', async () => {
+    const auth = randomUUID()
+    await sql`insert into auth.users (id, aud, role, email) values (${auth}, 'authenticated', 'authenticated', 'mixed@example.test')`
+    const [m] = await sql<{ id: string }[]>`insert into public.users (kind, auth_user_id, display_name, handle) values ('human', ${auth}, 'Mixed holder', 'plan-mixed') returning id`
+    await sql`insert into public.project_members (project_id, user_id) values (${hidden.projectId}, ${m!.id})`
+    const [visible] = await sql<{ id: string }[]>`select id from public.cards where project_id = ${hidden.projectId}::uuid and archived_at is null order by number desc limit 1`
+    await bulkHidden(hidden.cardId, hidden.projectId, 50_000, m!.id)
+    await bulkLostRole(visible!.id, hidden.projectId, await roleOf(hidden.projectId, 'approver'), 50_000, m!.id)
+    // Two kinds of hidden rows interleave by time: the member holds no role, so both kinds are hidden and the page is empty.
+    expect(await countInboxAll(db, { id: m!.id })).toMatchObject({ count: 0 })
+    await measure('countInboxAll (100,000 open rows hidden: half archived-card, half lost-role)', () => countInboxAll(db, { id: m!.id }), [], 2000)
+    await measure('inboxStamp (100,000 open rows hidden: half archived-card, half lost-role)', () => inboxStamp(db, { id: m!.id }), [], 2000)
   }, 600_000)
 
   it('a card made now still reads (the first page of the world is not broken by the bulk)', async () => {

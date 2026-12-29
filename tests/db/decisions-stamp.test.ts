@@ -44,6 +44,75 @@ describe('decisionsStamp', () => {
     })
   })
 
+  it('changes when the asker is renamed or disabled (the page names the asker)', async () => {
+    await inRollback(async (tx) => {
+      const w = await world(tx)
+      await backdate(tx, w)
+      await decide(tx, w, w.card, {}, { id: w.agent.id }) // asked by the agent
+      const read = async () => (await decisionsStamp(tx, { id: w.reader })).stamp
+      const seen = await trailOf(
+        read,
+        [
+          ['asker renamed', () => tx.execute(dsql`update public.users set display_name = 'Grok renamed' where id = ${w.agent.id}`)],
+          ['asker disabled', () => tx.execute(dsql`update public.users set disabled_at = now() where id = ${w.agent.id}`)],
+        ],
+        () => backdate(tx, w),
+      )
+      expect(seen).toHaveLength(2)
+    })
+  })
+
+  it('does not change after a card is created in the project (it moves `projects.updated_at`, which the page does not show); a rename does (B2)', async () => {
+    await inRollback(async (tx) => {
+      const w = await world(tx)
+      await decide(tx, w, w.card)
+      await backdate(tx, w)
+      const read = async () => (await decisionsStamp(tx, { id: w.reader })).stamp
+      const before = await read()
+      expect((await createCard(tx, O(w), w.slug, { title: 'Another card', type: 'bug' })).ok).toBe(true)
+      const [moved] = await tx.execute<{ moved: boolean }>(dsql`select updated_at > now() - interval '30 minutes' as moved from public.projects where id = ${w.id}`)
+      expect(moved!.moved, 'the card creation did move projects.updated_at').toBe(true)
+      expect(await read()).toBe(before)
+      await renameProject(tx, O(w), w.slug, { name: 'Shop two', description: '' })
+      expect(await read()).not.toBe(before)
+    })
+  })
+
+  it('leaves the Approver roles of an archived project out (B9): a role taken or renamed there changes nothing', async () => {
+    await inRollback(async (tx) => {
+      const w = await world(tx)
+      await decide(tx, w, w.card)
+      await backdate(tx, w)
+      const read = async () => (await decisionsStamp(tx, O(w))).stamp
+      const held = await tx.execute<{ n: number }>(dsql`select count(*)::int as n from public.project_member_roles mr join public.project_members pm on pm.id = mr.member_id where pm.user_id = ${w.owner}::uuid and mr.role_id = ${w.other.roles.approver}::uuid`)
+      expect(held[0]!.n, 'the owner holds the Approver role in the other project').toBe(1)
+      // The project is archived: its roles are out of the stamp, so a rename (which moves the role's `updated_at`) and a role taken change nothing.
+      await tx.update(schema.projects).set({ archivedAt: new Date() }).where(eq(schema.projects.id, w.other.id))
+      const archived = await read()
+      await tx.execute(dsql`update public.project_roles set name = 'Sign-off' where id = ${w.other.roles.approver}::uuid`)
+      expect(await read(), 'a rename in an archived project').toBe(archived)
+      await tx.execute(dsql`delete from public.project_member_roles where role_id = ${w.other.roles.approver}::uuid`)
+      expect(await read(), 'a role taken in an archived project').toBe(archived)
+    })
+  })
+
+  it('does count the Approver roles of a live project (the same two changes move the stamp: the test above is not vacuous)', async () => {
+    await inRollback(async (tx) => {
+      const w = await world(tx)
+      await decide(tx, w, w.card)
+      await backdate(tx, w)
+      const read = async () => (await decisionsStamp(tx, O(w))).stamp
+      const seen = await trailOf(
+        read,
+        [
+          ['Approver role renamed in the other project', () => tx.execute(dsql`update public.project_roles set name = 'Sign-off' where id = ${w.other.roles.approver}::uuid`)],
+          ['Approver role taken in the other project', () => tx.execute(dsql`delete from public.project_member_roles where role_id = ${w.other.roles.approver}::uuid`)],
+        ],
+      )
+      expect(seen).toHaveLength(2)
+    })
+  })
+
   it('does not change after a Decision in a project the actor cannot see, a read, or a dismiss', async () => {
     await inRollback(async (tx) => {
       const w = await world(tx)

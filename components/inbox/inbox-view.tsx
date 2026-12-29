@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { StatusNote } from '@/components/card/status-note'
+import { LiveUnavailable } from '@/components/live/live-unavailable'
 import { PageLive } from '@/components/live/page-live'
 import { MemberMark } from '@/components/member-mark'
 import { formatWhen } from '@/lib/cards/card-page'
@@ -24,7 +25,7 @@ type Props = {
   /** The address's `dismissed` value, used only as a key so a new dismissal takes focus again (never as content). */
   noteKey?: string
   /** What the poller needs on the newest page: the inbox stamp route, the stamp and header counts the page was drawn from (read before the page). Never given on an older page. */
-  live?: { url: string; stamp: string; forYou: string; reload: string }
+  live?: { url: string; stamp: string; forYou: string | null; reload: string } | null
 }
 
 /**
@@ -41,7 +42,9 @@ export function InboxView({ items, openCount, openCountCapped, olderHref, older,
       {older ? (
         <p className="ao-live">This page does not update by itself. Show the newest items to see new ones.</p>
       ) : live ? (
-        <PageLive {...live} root=".ao-inbox-page" items="li.ao-inbox-item" heading=".ao-inbox-page h1" />
+        <PageLive {...live} root=".ao-inbox-page" items="li.ao-inbox-item" heading=".ao-inbox-page h1" disclosures />
+      ) : live === null ? (
+        <LiveUnavailable />
       ) : null}
       <header className="flex flex-col gap-1">
         <h1 className="text-2xl font-semibold tracking-tight">Inbox</h1>

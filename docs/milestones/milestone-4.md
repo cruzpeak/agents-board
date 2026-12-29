@@ -2,7 +2,7 @@
 type: milestone
 status: active
 owner: product
-updated: 2026-12-28
+updated: 2026-12-29
 ---
 
 # Milestone 4, the agent interface: plan and status
@@ -26,11 +26,11 @@ This is the plan for the owner to approve. It starts when milestone 3 is closed 
 | A8d | Paging, a byte budget and a time limit for the API's reads (added after the reviews of A6 to A8) | Merged (#67) |
 | A8e | A notice to the asker when someone else withdraws their question or Decision (decision 49) | Merged (#68) |
 | A9 | The owner's inbox screen | Merged (agents-office #69; brought into agents-board by #1) |
-| A9b | The board, the Decisions page and the inbox refresh while open | Pull request #6, in review |
+| A9b | The board, the Decisions page and the inbox page refresh while open | Pull request #6, in review |
 | A10, A11, A12 | | Not started |
+| B1 to B5 | | Not started |
 
 Pull request numbers up to #71 are agents-office numbers; agents-board's start again at #1.
-| B1 to B5 | | Not started |
 
 ## 1. Goal, the pilot cut, and what is out
 
@@ -331,7 +331,7 @@ Milestone 3 carries these to milestone 4 (`specs/SPEC.md`, "Carried forward from
 
 | # | Task | Depends on | Delivers |
 |---|---|---|---|
-| A9b | The board and the Decisions page refresh while open | A8 | A stamp per project (one query), polled like the card page's; the header counts refresh with it. The card's stamp also changes when a member is disabled, a membership or role changes, or a role is archived, or the page says what it does not see. **Built:** the board, the Decisions page and the newest inbox page each have a stamp, a 5-second minimum gap, and a poll that also reads the header counts (`specs/features/threads.md`, "Pages that refresh (task A9b)"); no migration |
+| A9b | The board and the Decisions page refresh while open | A8 | A stamp per project (one query), polled like the card page's; the header counts refresh with it. The card's stamp also changes when a member is disabled, a membership or role changes, or a role is archived, or the page says what it does not see |
 
 ### A blocker found on 2026-12-09, closed the same day
 

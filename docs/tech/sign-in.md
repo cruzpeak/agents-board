@@ -2,7 +2,7 @@
 type: architecture
 status: active
 owner: tech-lead
-updated: 2026-12-10
+updated: 2026-12-29
 ---
 
 # Sign-in
@@ -108,4 +108,4 @@ Leaked-password protection ("Prevent use of leaked passwords", needs a paid plan
 
 - **A copied session token keeps working until it expires after sign-out** (`jwt_expiry`, 3600 seconds by default). Sign-out clears the cookie and revokes the refresh token, so the session cannot be renewed, but `getClaims()` verifies the signature locally and does not see the revocation. Checked locally: a cookie copied before sign-out still got a 200. The planned fix is a check against `auth.sessions` in a later task. Disabling a person is not affected: it is checked in the database on every request.
 - **No rate limit in the app.** Supabase's hosted rate limits on sign-in are per IP address, and every sign-in from this app arrives from Vercel's addresses, so one visitor can use up the budget for all. Planned before more people can sign in: a Vercel firewall rule or an in-app limit. The 500 ms floor on failures slows guessing a little; it is not a limit.
-- **Long-lived sessions.** The session cookie lives 400 days and refresh tokens do not expire by default. Session time limits (time-box, inactivity timeout) are a Supabase setting for the project; whether the plan in use offers them is to be confirmed in the dashboard.
+- **Long-lived sessions.** The session cookie lives 400 days and refresh tokens do not expire by default. Session time limits (time-box, inactivity timeout) are a Supabase setting for the project; whether the plan in use offers them is to be confirmed in the dashboard. Since task A9b an open and visible board, Decisions, inbox or card tab asks the server every 5 seconds, and every request goes through the proxy, which refreshes the session: such a tab never times out from inactivity (an inactivity timeout would not fire while it is open), and a time-box limit is the only one that would end it.
