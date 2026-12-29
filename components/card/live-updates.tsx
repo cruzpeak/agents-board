@@ -54,7 +54,7 @@ function focusNew(before: number, lastEntry: number) {
  * behind "Show new activity". A polite region says what appeared after a redraw this poller started, never after the person's own post.
  * A change of the header counts alone redraws the page silently: no sentence and no button.
  */
-export function LiveUpdates({ url, stamp, lastEntry, forYou, reload, children }: Props & { children: ReactNode }) {
+export function LiveUpdates({ url, stamp, lastEntry, forYou, reload, enabled = true, children }: Props & { enabled?: boolean; children: ReactNode }) {
   const router = useRouter()
   const state = useRef<PollState>(start({ stamp: pollKey(stamp, forYou), lastEntry }))
   const refreshing = useRef<Refreshing | null>(null)
@@ -112,7 +112,7 @@ export function LiveUpdates({ url, stamp, lastEntry, forYou, reload, children }:
       setDeferred(false)
     },
     onStop: () => setStopped(true),
-  })
+  }, enabled)
 
   const show = useCallback(() => {
     setDeferred(false)

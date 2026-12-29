@@ -51,6 +51,8 @@ type Props = {
  * This Server Component binds every action to its card and entry, so no client component binds anything (AGENTS.md); the entry
  * numbers are bound here and never read from a form.
  */
+const NO_LIVE = { url: '', stamp: '', lastEntry: 0, forYou: null, reload: '' }
+
 export function ThreadSection({ slug, cardNumber, page, before: asked, canWrite = false, canRemove = false, canPick = false, hasApproverRole = false, viewerId = null, addressees = null, note = null, resetKey = '', live }: Props) {
   const { entries, hasEarlier, lastNumber, archived } = page
   // An address that names an entry beyond the card's last one shows the latest entries, so it is the latest page: no "Showing" line, no link back.
@@ -145,5 +147,12 @@ export function ThreadSection({ slug, cardNumber, page, before: asked, canWrite 
       </section>
     </AnswerScope>
   )
-  return live ? <LiveUpdates {...live}>{section}</LiveUpdates> : section
+  // `live` is null when the stamp could not be read (no poller). The wrapper stays in the tree then, switched off, so a poller that
+  // comes and goes between two redraws does not remount the section (typed text, open disclosures and focus survive).
+  if (live === undefined) return section
+  return (
+    <LiveUpdates {...(live ?? NO_LIVE)} enabled={live !== null}>
+      {section}
+    </LiveUpdates>
+  )
 }

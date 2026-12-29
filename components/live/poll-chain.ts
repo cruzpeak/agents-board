@@ -170,6 +170,8 @@ export function runPollChain(getOptions: () => PollerOptions, url: string): () =
     else apply({ type: 'visible' })
   }
   document.addEventListener('visibilitychange', onVisibility)
+  // A chain that replaces another (a new url) starts with no failures: a paused line the previous chain left showing is taken away.
+  o().onPaused?.(false)
   if (!document.hidden) schedule(o().state.current.delay)
 
   return () => {

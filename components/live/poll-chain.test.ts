@@ -93,6 +93,7 @@ describe('a poll that fails', () => {
 
   it('the third failed poll in a row says updates are paused, once; the next answer takes the line away; none of it redraws', async () => {
     const { calls } = chain(pollKey('a', '0.0'))
+    calls.paused.mockClear() // the start's own "not paused"
     fetchMock.mockResolvedValue(answer({}, 503))
     await vi.advanceTimersByTimeAsync(POLL_MS) // 1st failure
     await vi.advanceTimersByTimeAsync(2 * POLL_MS) // 2nd
@@ -111,6 +112,7 @@ describe('a poll that fails', () => {
 
   it('two failures and an answer in between never pause', async () => {
     const { calls } = chain(pollKey('a', '0.0'))
+    calls.paused.mockClear() // the start's own "not paused"
     const ok = answer({ stamp: 'a', forYou: '0.0' })
     const bad = answer({}, 503)
     fetchMock.mockResolvedValueOnce(bad).mockResolvedValueOnce(bad).mockResolvedValueOnce(ok).mockResolvedValueOnce(bad).mockResolvedValueOnce(bad).mockResolvedValue(ok)
@@ -134,6 +136,14 @@ describe('a poll that fails', () => {
     expect(calls.stop).toHaveBeenCalledTimes(1)
     await vi.advanceTimersByTimeAsync(10 * MAX_BACKOFF_MS)
     expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('a chain that starts', () => {
+  it('reports "not paused" once, so a paused line the chain before it left showing is taken away', () => {
+    const { calls } = chain('k|-')
+    expect(calls.paused).toHaveBeenCalledTimes(1)
+    expect(calls.paused).toHaveBeenCalledWith(false)
   })
 })
 
