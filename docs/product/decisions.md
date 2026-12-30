@@ -2,7 +2,7 @@
 type: decisions
 status: active
 owner: product
-updated: 2026-12-28
+updated: 2026-12-30
 ---
 
 # Decisions
@@ -71,6 +71,7 @@ The table keeps the columns it had in the spec. Where a row records a date, a re
 | 56 | Settled 2026-12-28: disabling an agent also revokes all of its tokens, in every project, in the same transaction. Enabling it again does not bring them back, and enabling an agent revokes any token it still holds; the owner creates new ones. This amends decision 35, where disabling only stopped the tokens while it lasted. People have no tokens. Built in `feature/m4-disable-revokes-tokens`. | n/a |
 | 57 | Settled 2026-12-28: revoking a token keeps its confirmation step (Revoke, then Confirm revoke). This amends decision 35's "revoking takes one click". Nothing to build. | n/a |
 | 58 | Settled 2026-12-28: `spike/` and `docs/archive/` stay in the public repository; they hold no credentials. Nothing to build. | n/a |
+| 60 | Proposed 2026-12-30, settled when the owner merges it: in milestone 6 a roadmap item has stages of its own, one per phase of the agents-factory blueprint, and its thread carries phase handoffs. Four phase gates and the launch outcome need the approval of a person with the Approver role; Build ends when the item's cards are Done (SPEC.md, sections 4 and 5). This replaces the spec's earlier line that roadmap threads have no handoffs. Reason: without it a phase handoff has no place of its own, and agents-factory keeps them on a project's card `#1` until the board can record them. | n/a |
 
 ## Not yet confirmed
 
