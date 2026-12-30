@@ -4,6 +4,7 @@ import type { Db } from '@/lib/db/types'
 import { CURSOR_MAX_CHARS, LIST_CURSOR_MAX_CHARS } from '../cursor'
 import { MCP_READ_BUDGET, REST_READ_BUDGET } from '../read-limits'
 import { READ_TOOLS } from './read-tools'
+import { WRITE_TOOLS } from './write-tools'
 import { TOOLS, listedTools } from './server'
 import { SERVER_INSTRUCTIONS, TOOL_TEXT } from './text'
 
@@ -13,15 +14,38 @@ const db = { transaction: async () => Promise.reject(new Error('no database here
 beforeEach(() => void vi.spyOn(console, 'error').mockImplementation(() => undefined))
 afterEach(() => vi.restoreAllMocks())
 
-describe('the tool list of part one', () => {
-  it('is exactly the seven read tools, in this order', () => {
-    expect(TOOLS.map((t) => t.name)).toEqual(['whoami', 'inbox', 'list_cards', 'get_card', 'get_card_text', 'get_criteria', 'get_messages'])
-    expect(TOOLS).toBe(READ_TOOLS)
+const READ_NAMES = ['whoami', 'inbox', 'list_cards', 'get_card', 'get_card_text', 'get_criteria', 'get_messages']
+const WRITE_NAMES = [
+  'dismiss',
+  'create_card',
+  'post_message',
+  'update_card',
+  'set_links',
+  'add_criterion',
+  'edit_criterion',
+  'remove_criterion',
+  'handoff',
+  'block',
+  'unblock',
+  'ask',
+  'answer',
+  'withdraw_question',
+  'ask_decision',
+  'withdraw_decision',
+]
+
+describe('the tool list (parts one and two)', () => {
+  it('is exactly the seven read tools and the sixteen write tools, in this order', () => {
+    expect(TOOLS.map((t) => t.name)).toEqual([...READ_NAMES, ...WRITE_NAMES])
+    expect(READ_TOOLS.map((t) => t.name)).toEqual(READ_NAMES)
+    expect(WRITE_TOOLS.map((t) => t.name)).toEqual(WRITE_NAMES)
   })
 
-  it('has no tool for anything an agent may never do, and no write tool yet', () => {
-    const forbidden = /approve|send_back|sendback|pick|archive|restore|remove_text|remove|member|role|project|token|setting|delete|create|post|update|edit|handoff|move|block|ask|answer|withdraw|dismiss|wait/i
+  it('has no tool for anything an agent may never do over REST: no approval, pick, archive, restore, text removal, member, role, project, token or setting', () => {
+    const forbidden = /approve|approval|send_back|sendback|pick|archive|restore|remove_text|remove_entry|member|role|project|token|setting|delete|disable|enable|invite|rename/i
     for (const tool of TOOLS) expect(tool.name, tool.name).not.toMatch(forbidden)
+    // `remove_criterion` is the one removal REST has (DELETE /cards/{n}/criteria/{k}).
+    expect(TOOLS.map((t) => t.name).filter((n) => /remove/.test(n))).toEqual(['remove_criterion'])
   })
 
   it('names every tool within the specification (1 to 128 of A-Z a-z 0-9 _ . -), once', () => {
@@ -30,8 +54,11 @@ describe('the tool list of part one', () => {
     for (const name of names) expect(name).toMatch(/^[A-Za-z0-9_.-]{1,128}$/)
   })
 
-  it('marks every tool read-only and closed to the world, nothing more', () => {
-    for (const tool of listedTools()) expect(tool.annotations, tool.name).toEqual({ readOnlyHint: true, openWorldHint: false })
+  it('marks every read tool read-only; every write tool not read-only, idempotent, closed to the world, and destructive only for remove_criterion', () => {
+    for (const tool of listedTools()) {
+      if (READ_NAMES.includes(tool.name)) expect(tool.annotations, tool.name).toEqual({ readOnlyHint: true, openWorldHint: false })
+      else expect(tool.annotations, tool.name).toEqual({ readOnlyHint: false, destructiveHint: tool.name === 'remove_criterion', idempotentHint: true, openWorldHint: false })
+    }
   })
 
   it('is the same JSON on every call, and holds no project name, handle, role or id', () => {

@@ -1,12 +1,12 @@
 import 'server-only'
 import { sql } from 'drizzle-orm'
 import type { AgentContext } from '@/lib/agent-auth/authenticate'
-import { NO_STORE_HEADERS, unauthorizedResponse } from '@/lib/agent-auth/responses'
+import { NO_STORE_HEADERS } from '@/lib/agent-auth/responses'
 import type { Db, Tx } from '@/lib/db/types'
 import { readJsonBody } from './body'
 import type { Parsed } from './bodies'
 import { expireKeys, findCall, isDbTimeout, isKeyRace, lockForWrite, rateWindow, recordCall, type PriorCall } from './calls'
-import { edgeResponse, invalidResponse, type Operation } from './errors'
+import { edgeResponse, invalidResponse, type EdgeCode, type Operation } from './errors'
 import { agentRoute, type Op } from './frame'
 import { KEY_MESSAGE, parseIdempotencyKey, requestHash } from './idempotency'
 import { ANSWER_MAX_BYTES, BODY_READ_MS, WRITE_IDLE_IN_TRANSACTION_MS, WRITE_LOCK_TIMEOUT_MS, WRITE_STATEMENT_TIMEOUT_MS } from './limits'
@@ -57,7 +57,7 @@ export type WriteOperation = Extract<
 
 export type WriteSpec<B> = {
   op: WriteOperation
-  /** `rest` now; `mcp` from task A10. Stored in the call log. */
+  /** `rest` for the REST API, `mcp` for an MCP write tool (`mcp/write-tools.ts`). Stored in the call log. */
   via: 'rest' | 'mcp'
   /** The card number of the path, null for a write that has none. */
   card: number | null
@@ -134,13 +134,53 @@ export function fitAnswer(body: Record<string, unknown>): Record<string, unknown
   return trimmed
 }
 
-const answer = (status: number, body: Record<string, unknown>, replayed: boolean): Response =>
-  new Response(JSON.stringify(body), {
-    status,
-    headers: { 'Content-Type': 'application/json', ...NO_STORE_HEADERS, ...(replayed ? { 'Idempotent-Replayed': 'true' } : {}) },
-  })
+/**
+ * What a write came to, whichever door it came in by (REST or MCP): the status and JSON body that were sent or stored, whether it
+ * is the stored answer of an earlier call with the same key, and, for the failures of the edge (`edge`: the 401 of the re-check, the
+ * 429, the 422 of a reused key, the 503 of a timeout), the code that built the body. REST turns it into the same `Response` as ever
+ * (`resultResponse`); the MCP adapter into a tool result. No `Response` is ever read back.
+ */
+export type WriteResult = {
+  status: number
+  body: Record<string, unknown>
+  replayed: boolean
+  /** Seconds, for `rate-limited` only (REST's `Retry-After`). */
+  retryAfter?: number
+  edge?: EdgeCode
+}
 
-const replay = (prior: PriorCall) => answer(prior.status, prior.response, true)
+/** A write whose key and body are checked: what `executeWrite` runs. */
+export type PreparedWrite<B> = { spec: WriteSpec<B>; key: string; hash: string; body: B }
+
+/** The result of a failure of the edge, with the body the one place that builds it (`edgeResponse`) gives. */
+async function edgeResult(code: EdgeCode, extra: { retryAfter?: number } = {}): Promise<WriteResult> {
+  const response = edgeResponse(code, extra)
+  const body = (await response.json()) as Record<string, unknown>
+  const retryAfter = code === 'rate-limited' ? Number(response.headers.get('Retry-After')) : undefined
+  return { status: response.status, body, replayed: false, edge: code, ...(retryAfter === undefined ? {} : { retryAfter }) }
+}
+
+const replayOf = (prior: PriorCall): WriteResult => ({ status: prior.status, body: prior.response, replayed: true })
+
+/** The REST answer for a result: the stored or built body, `no-store`, `Idempotent-Replayed` on a replay; an edge failure as `edgeResponse` builds it. */
+export function resultResponse(result: WriteResult): Response {
+  if (result.edge !== undefined) return edgeResponse(result.edge, result.retryAfter === undefined ? {} : { retryAfter: result.retryAfter })
+  return new Response(JSON.stringify(result.body), {
+    status: result.status,
+    headers: { 'Content-Type': 'application/json', ...NO_STORE_HEADERS, ...(result.replayed ? { 'Idempotent-Replayed': 'true' } : {}) },
+  })
+}
+
+/**
+ * The parse and the hash of a write, shared by REST (`handleWrite`) and the MCP adapter, so the same call hashes the same through
+ * either door: `fields` when the body is not valid (answered before anything is read from the database), else the prepared write.
+ */
+export function prepareWrite<B>(spec: WriteSpec<B>, key: string, raw: Record<string, unknown>): { ok: true; prepared: PreparedWrite<B> } | { ok: false; fields: Record<string, string> } {
+  const parsed = spec.parse(raw)
+  if (!parsed.ok) return { ok: false, fields: parsed.fields }
+  const hash = requestHash({ op: spec.op, card: spec.card, criterion: spec.criterion, entry: spec.entry, body: parsed.value })
+  return { ok: true, prepared: { spec, key, hash, body: parsed.value } }
+}
 
 /** Steps 4 to 7: the key, the body, the rate pre-check and the write transaction. */
 export async function handleWrite<B>(db: Db, agent: AgentContext, request: Request, spec: WriteSpec<B>): Promise<Response> {
@@ -149,32 +189,33 @@ export async function handleWrite<B>(db: Db, agent: AgentContext, request: Reque
 
   const read = await readJsonBody(request, { deadlineMs: BODY_READ_MS })
   if (!read.ok) return read.response
-  const parsed = spec.parse(read.value)
-  if (!parsed.ok) return invalidResponse(parsed.fields)
-
-  const hash = requestHash({ op: spec.op, card: spec.card, criterion: spec.criterion, entry: spec.entry, body: parsed.value })
-  return runWrite(db, agent, { spec, key, hash, body: parsed.value })
+  const prepared = prepareWrite(spec, key, read.value)
+  if (!prepared.ok) return invalidResponse(prepared.fields)
+  return resultResponse(await executeWrite(db, agent, prepared.prepared))
 }
 
-type Prepared<B> = { spec: WriteSpec<B>; key: string; hash: string; body: B }
-
-async function runWrite<B>(db: Db, agent: AgentContext, w: Prepared<B>): Promise<Response> {
+/**
+ * Steps 6 and 7 for a prepared write, whichever door it came in by: the rate pre-check outside the transaction, then the one
+ * transaction (`writeTx`), the key race retry and the timeout answers. A thrown error other than those escapes (the caller's frame
+ * answers it); the transaction rolled back, so nothing was written or stored and a retry with the same key runs again.
+ */
+export async function executeWrite<B>(db: Db, agent: AgentContext, w: PreparedWrite<B>): Promise<WriteResult> {
   // Outside the transaction and without a lock: a token that hammers the API must not queue on the project lock. A call whose key
   // already has a live answer skips it (it is a replay or a reuse, which cost no write and are answered even over the limit).
   const early = await rateWindow(db, agent.tokenId)
-  if (!early.ok && (await findCall(db, agent.memberId, w.key)) === null) return edgeResponse('rate-limited', { retryAfter: early.retryAfter })
+  if (!early.ok && (await findCall(db, agent.memberId, w.key)) === null) return edgeResult('rate-limited', { retryAfter: early.retryAfter })
   try {
     return await db.transaction((tx) => writeTx(tx, agent, w))
   } catch (error) {
     // A lock or statement timeout: the transaction rolled back, nothing was written or stored for the key, so a retry with the same
     // key is a first use. "Try again shortly" is the truth.
-    if (isDbTimeout(error)) return edgeResponse('unavailable')
+    if (isDbTimeout(error)) return edgeResult('unavailable')
     // Two calls with one key serialize on the project lock, so this cannot happen; if it ever does, the retry finds the row.
     if (isKeyRace(error)) {
       try {
         return await db.transaction((tx) => writeTx(tx, agent, w))
       } catch (again) {
-        if (isDbTimeout(again)) return edgeResponse('unavailable')
+        if (isDbTimeout(again)) return edgeResult('unavailable')
         throw again
       }
     }
@@ -182,7 +223,7 @@ async function runWrite<B>(db: Db, agent: AgentContext, w: Prepared<B>): Promise
   }
 }
 
-async function writeTx<B>(plain: Tx, agent: AgentContext, w: Prepared<B>): Promise<Response> {
+async function writeTx<B>(plain: Tx, agent: AgentContext, w: PreparedWrite<B>): Promise<WriteResult> {
   // Bounded waits, local to this transaction: a lock held by something slow, a runaway statement or a stalled client cannot hold the
   // project lock (or a function) for long. A lock wait or statement that runs out answers 503 and rolls everything back.
   await plain.execute(
@@ -190,12 +231,12 @@ async function writeTx<B>(plain: Tx, agent: AgentContext, w: Prepared<B>): Promi
   )
   // The only place a `WriteTx` is made.
   const tx = plain as WriteTx
-  if (!(await lockForWrite(tx, agent))) return unauthorizedResponse()
+  if (!(await lockForWrite(tx, agent))) return edgeResult('unauthorized')
   await expireKeys(tx, agent.memberId)
   const prior = await findCall(tx, agent.memberId, w.key)
-  if (prior) return prior.requestHash === w.hash ? replay(prior) : edgeResponse('idempotency-key-reused')
+  if (prior) return prior.requestHash === w.hash ? replayOf(prior) : edgeResult('idempotency-key-reused')
   const limit = await rateWindow(tx, agent.tokenId)
-  if (!limit.ok) return edgeResponse('rate-limited', { retryAfter: limit.retryAfter })
+  if (!limit.ok) return edgeResult('rate-limited', { retryAfter: limit.retryAfter })
   const outcome = await w.spec.run(tx, w.body)
   const fitted = fitAnswer(outcome.body)
   // The operation's name only, as the failure line does.
@@ -211,5 +252,5 @@ async function writeTx<B>(plain: Tx, agent: AgentContext, w: Prepared<B>): Promi
     requestHash: w.hash,
     response: fitted,
   })
-  return answer(outcome.status, stored, false)
+  return { status: outcome.status, body: stored, replayed: false }
 }
