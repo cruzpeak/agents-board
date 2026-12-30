@@ -46,10 +46,14 @@ export function addressOf(folder: string): Segment[] | null {
 
 // The agent addresses as patterns of tokens: `/api/v1/` and anything after it (also `/api/v1` itself, to be safe), and exactly `/api/mcp`.
 type Token = { kind: 'lit'; value: string } | { kind: 'rest' }
-const TARGETS: Token[][] = [
-  [{ kind: 'lit', value: 'api' }, { kind: 'lit', value: 'v1' }, { kind: 'rest' }],
-  [{ kind: 'lit', value: 'api' }, { kind: 'lit', value: 'mcp' }],
-]
+const TARGET_PATTERNS = {
+  v1: [{ kind: 'lit', value: 'api' }, { kind: 'lit', value: 'v1' }, { kind: 'rest' }],
+  // Exactly `/api/v1`, with nothing after it: a required catch-all (`[...path]`) does not match it, an optional one does.
+  'v1-bare': [{ kind: 'lit', value: 'api' }, { kind: 'lit', value: 'v1' }],
+  mcp: [{ kind: 'lit', value: 'api' }, { kind: 'lit', value: 'mcp' }],
+} as const satisfies Record<string, Token[]>
+export type AgentTarget = keyof typeof TARGET_PATTERNS
+const TARGETS: Token[][] = Object.values(TARGET_PATTERNS).map((t) => [...t])
 
 /** One concrete segment of the kind `seg` read from state `j`: the states it can lead to. */
 function step(target: Token[], j: number, seg: Segment): number[] {
@@ -70,33 +74,86 @@ function accepts(target: Token[], states: Set<number>): boolean {
 
 /** True when some concrete path matching `address` is an agent address (`/api/v1/...` or `/api/mcp`). Case-sensitive, like the router. */
 export function couldServeAgentAddress(address: Segment[]): boolean {
-  return TARGETS.some((target) => {
-    let states = new Set<number>([0])
-    for (const seg of address) {
-      const next = new Set<number>()
-      const once = (from: Set<number>) => {
-        const out = new Set<number>()
-        for (const j of from) for (const k of step(target, j, seg)) out.add(k)
-        return out
-      }
-      if (seg.kind === 'many' || seg.kind === 'any') {
-        // one or more (many) or zero or more (any) segments: iterate to a fixed point
-        let frontier = seg.kind === 'any' ? new Set(states) : once(states)
-        for (const j of frontier) next.add(j)
-        for (let guard = 0; guard < 10; guard++) {
-          const more = once(frontier)
-          const added = [...more].filter((k) => !next.has(k))
-          if (added.length === 0) break
-          for (const k of added) next.add(k)
-          frontier = new Set(added)
-        }
-      } else {
-        for (const j of once(states)) next.add(j)
-      }
-      states = next
-      if (states.size === 0) return false
+  return TARGETS.some((target) => couldMatch(address, target))
+}
+
+/** The agent addresses (`v1`: `/api/v1/...`, `mcp`: exactly `/api/mcp`) some concrete path matching `address` could be. */
+export function agentTargetsOf(address: Segment[]): AgentTarget[] {
+  return (Object.keys(TARGET_PATTERNS) as AgentTarget[]).filter((t) => couldMatch(address, [...TARGET_PATTERNS[t]]))
+}
+
+function couldMatch(address: Segment[], target: Token[]): boolean {
+  let states = new Set<number>([0])
+  for (const seg of address) {
+    const next = new Set<number>()
+    const once = (from: Set<number>) => {
+      const out = new Set<number>()
+      for (const j of from) for (const k of step(target, j, seg)) out.add(k)
+      return out
     }
-    return accepts(target, states)
+    if (seg.kind === 'many' || seg.kind === 'any') {
+      // one or more (many) or zero or more (any) segments: iterate to a fixed point
+      let frontier = seg.kind === 'any' ? new Set(states) : once(states)
+      for (const j of frontier) next.add(j)
+      for (let guard = 0; guard < 10; guard++) {
+        const more = once(frontier)
+        const added = [...more].filter((k) => !next.has(k))
+        if (added.length === 0) break
+        for (const k of added) next.add(k)
+        frontier = new Set(added)
+      }
+    } else {
+      for (const j of once(states)) next.add(j)
+    }
+    states = next
+    if (states.size === 0) return false
+  }
+  return accepts(target, states)
+}
+
+// ---------------------------------------------------------------- precedence: a wildcard page under a more specific route
+
+/**
+ * True when `entries` hold a route that answers the whole of the agent address `target` before any wildcard page can: for `v1`
+ * the catch-all `app/api/v1/[...path]/route.ts` (a route at `/api/v1/` followed by a catch-all); for `mcp` a route at exactly
+ * `/api/mcp`. Next serves the most specific match first (static segments before dynamic ones before a catch-all), so a wildcard
+ * page elsewhere never answers an address one of these serves. A route anywhere else does not count.
+ */
+export function targetIsServedByRoute(target: AgentTarget, entries: AppEntry[]): boolean {
+  return entries.some((e) => {
+    if (!isRouteFile(e.fileName)) return false
+    const a = e.address
+    const lit = (s: Segment | undefined, value: string) => s?.kind === 'lit' && s.value === value
+    if (target === 'mcp') return a.length === 2 && lit(a[0], 'api') && lit(a[1], 'mcp')
+    // Bare `/api/v1`: a literal route there, or an OPTIONAL catch-all (`[[...x]]`); a required `[...x]` does not match it.
+    if (target === 'v1-bare') return lit(a[0], 'api') && lit(a[1], 'v1') && (a.length === 2 || (a.length === 3 && a[2]!.kind === 'any'))
+    return a.length === 3 && lit(a[0], 'api') && lit(a[1], 'v1') && (a[2]!.kind === 'many' || a[2]!.kind === 'any')
+  })
+}
+
+/**
+ * The one file that is known to answer bare `/api/v1` and is not a route: the app's catch-all page, whose layout calls `requireUser()`
+ * (a signed-out visitor is redirected to /sign-in, a signed-in one sees the not-found page, never data; `e2e/agent-api.spec.ts`
+ * records it). It is named here, as the old `ALLOWED_FALLBACKS` named it, so that any other file that can match bare `/api/v1`
+ * fails. It is allowed only for that address: every other agent address it could match must be served by its own route.
+ */
+export const NAMED_BARE_V1_FALLBACKS: readonly string[] = ['app/(app)/[...rest]/page.tsx']
+
+/**
+ * The files that can serve an agent address and are not a route, and are NOT allowed. A non-route file there (a page, a layout)
+ * would serve data with no token check, so the rule is: it is allowed only when it is a wildcard page (some segment of its
+ * address is `[x]`, `[...x]` or `[[...x]]`) and every agent address it could match is served by a more specific route
+ * (`targetIsServedByRoute`). A page with a literal address (`app/api/mcp/page.tsx`) is never allowed: it would collide with the route.
+ */
+export function unshadowedOnAgentAddress(entries: AppEntry[], named: readonly string[] = []): AppEntry[] {
+  return entries.filter((e) => {
+    if (isRouteFile(e.fileName)) return false
+    const targets = agentTargetsOf(e.address)
+    if (targets.length === 0) return false
+    const wildcard = e.address.some((s) => s.kind !== 'lit')
+    // A named file may leave bare `/api/v1` to its own sign-in check; everything else it could match must be served by a route.
+    const owed = named.includes(e.file) ? targets.filter((t) => t !== 'v1-bare') : targets
+    return !(wildcard && owed.every((t) => targetIsServedByRoute(t, entries)))
   })
 }
 

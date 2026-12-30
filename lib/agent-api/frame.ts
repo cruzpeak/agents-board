@@ -25,7 +25,7 @@ export type OperationName = Operation | 'unknown-path'
 class ReadDone extends Error {}
 
 /** A read the database cut short (see `isReadCut`); the original error is its `cause`, so the log line still names its code. */
-class ReadCut extends Error {
+export class ReadCut extends Error {
   constructor(cause: unknown) {
     super('read cut', { cause })
   }
@@ -104,7 +104,7 @@ export function isReadOp(value: unknown): boolean {
 export const READS_MAY_LOG_MESSAGE: ReadonlySet<string> = new Set(['me', 'list-cards', 'get-card', 'list-entries', 'list-criteria', 'unknown-path'])
 
 /** `name=<error name> code=<sqlstate or none>`, found through `.cause` as `describeAuthFailure` finds it. No message. */
-function describeHead(error: unknown): string {
+export function describeHead(error: unknown): string {
   let root: unknown = error
   for (let i = 0; i < 5; i++) {
     const cause = (root as { cause?: unknown } | null)?.cause

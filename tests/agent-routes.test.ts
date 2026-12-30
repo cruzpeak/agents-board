@@ -20,8 +20,10 @@ import {
   isRefusalOfUnexportedMethod,
   isRouteFile,
   listAppEntries,
+  NAMED_BARE_V1_FALLBACKS,
   pagesManifestUnexpected,
   sourceOfManifestKey,
+  unshadowedOnAgentAddress,
 } from './support/agent-routes'
 
 // Every file that can serve an agent address (`/api/v1/...`, exactly `/api/mcp`) must authenticate through `withAgent`
@@ -34,14 +36,20 @@ import {
 const root = path.resolve(import.meta.dirname, '..')
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'] as const
 
-/** The one non-route file allowed to sit on an agent address: the app's catch-all page, whose layout calls requireUser(), so it
- * redirects a signed-out visitor to /sign-in and shows a signed-in one the not-found page, never data. Task A6 replaced the
- * `/api/v1/` part (the catch-all route `app/api/v1/[...path]`, its own JSON 404); task A10 adds the /api/mcp route, and this entry goes. */
-const ALLOWED_FALLBACKS = ['app/(app)/[...rest]/page.tsx']
+/** The MCP route (task A10). It is the one route on an agent address that is not made by `writeRoute` and not a REST catch-all: its
+ * POST reads a JSON-RPC envelope, so it is made by `withAgent` and is not a `writeRoute`. */
+const MCP_ROUTE = 'app/api/mcp/route.ts'
+
+// A non-route file on an agent address is judged by precedence (`unshadowedOnAgentAddress`): a wildcard page may match an agent
+// address only when a more specific route serves every address it could match: `app/api/v1/[...path]/route.ts` for `/api/v1/...`
+// and `app/api/mcp/route.ts` for `/api/mcp`. A required catch-all route does NOT serve bare `/api/v1` (nothing after it), and the
+// one file that answers it today, the app's catch-all page `app/(app)/[...rest]/page.tsx` (its layout calls requireUser(): a
+// signed-out visitor is redirected to /sign-in, a signed-in one sees the not-found page, never data), is NAMED
+// (`NAMED_BARE_V1_FALLBACKS`) for that one address. Any other page that can match bare `/api/v1` fails.
 
 const entries = listAppEntries(root)
 const served = entries.filter((e) => couldServeAgentAddress(e.address))
-const routes = served.filter((e) => isRouteFile(e.fileName) && !ALLOWED_FALLBACKS.includes(e.file))
+const routes = served.filter((e) => isRouteFile(e.fileName))
 
 describe('which files can serve an agent address', () => {
   const addr = (folder: string) => couldServeAgentAddress(addressOf(folder) ?? [])
@@ -89,8 +97,9 @@ describe('which files can serve an agent address', () => {
     expect(addressOf('api/_lib/v1')).toBeNull()
   })
 
-  it('reads the real tree: the agent route is found, and so is the allowed fallback', () => {
+  it('reads the real tree: the agent route is found, and so is the wildcard page the routes shadow', () => {
     for (const f of [
+      'app/api/mcp/route.ts',
       'app/api/v1/me/route.ts',
       'app/api/v1/cards/route.ts',
       'app/api/v1/cards/[number]/route.ts',
@@ -127,7 +136,7 @@ describe('the write routes', () => {
   // the re-check, the rate limit and the call log. A route that reads a body and writes in a transaction of its own fails here.
   const CATCH_ALL = 'app/api/v1/[...path]/route.ts'
   const WRITE_METHODS = ['POST', 'PUT', 'PATCH', 'DELETE'] as const
-  const writeRoutes = routes.filter((e) => e.file !== CATCH_ALL)
+  const writeRoutes = routes.filter((e) => e.file !== CATCH_ALL && e.file !== MCP_ROUTE)
 
   it('finds write routes (so the rule cannot pass by finding none)', async () => {
     const found: string[] = []
@@ -234,10 +243,132 @@ describe('the write routes', () => {
   })
 })
 
+describe('the MCP route (task A10)', () => {
+  const read = (file: string) => readFileSync(path.join(root, file), 'utf8')
+
+  it('is found, and exports exactly POST, dynamic and maxDuration', () => {
+    expect(routes.map((e) => e.file)).toContain(MCP_ROUTE)
+    expect(exportedNames(read(MCP_ROUTE)).sort()).toEqual(['POST', 'dynamic', 'maxDuration'])
+  })
+
+  it('makes POST with withAgent, as no write route, with maxDuration 60 and force-dynamic', async () => {
+    const mod = (await import(/* @vite-ignore */ path.join(root, MCP_ROUTE))) as Record<string, unknown>
+    expect(METHODS.filter((m) => m in mod)).toEqual(['POST'])
+    expect(isAgentRoute(mod.POST)).toBe(true)
+    expect(isWriteRoute(mod.POST)).toBe(false)
+    expect(mod.maxDuration).toBe(60)
+    expect(mod.dynamic).toBe('force-dynamic')
+  })
+
+  it('serves nothing else under /api/mcp: no sub-route, no other file', () => {
+    expect(served.filter((e) => e.file.startsWith('app/api/mcp/')).map((e) => e.file)).toEqual([MCP_ROUTE])
+  })
+
+  it('reads no cookie and imports no cookie session, with the whole of lib/agent-api/mcp in the walk', () => {
+    const FORBIDDEN = /^(lib\/auth\/|lib\/supabase\/|next\/headers(\.js)?$|@supabase\/)/
+    expect(findReachable(root, MCP_ROUTE, FORBIDDEN)).toEqual([])
+    const files = readdirSync(path.join(root, 'lib/agent-api/mcp')).filter((f) => /\.ts$/.test(f) && !/\.test\.ts$/.test(f))
+    expect(files.length).toBeGreaterThan(4)
+    for (const f of files) expect(findReachable(root, `lib/agent-api/mcp/${f}`, FORBIDDEN), f).toEqual([])
+  })
+
+  it('calls no data function and no database handle of its own: every tool goes through an operation of ops.ts or describeAgent', () => {
+    const files = readdirSync(path.join(root, 'lib/agent-api/mcp')).filter((f) => /\.ts$/.test(f) && !/\.test\.ts$/.test(f))
+    for (const f of files) {
+      const source = read(`lib/agent-api/mcp/${f}`)
+      expect(source, `${f} imports a data module`).not.toMatch(/@\/lib\/(?:cards|threads|members|notifications|projects)\/data|@\/lib\/db\/client|\bgetDb\b/)
+      expect(source, `${f} reads the environment`).not.toMatch(/process\.env|lib\/env/)
+      expect(source, `${f} reads a cookie or a header of the browser`).not.toMatch(/\bcookies\b|\bheaders\(\)/)
+    }
+  })
+
+  it('has only read tools in part one: every tool is read only, and none is a write', async () => {
+    const { TOOLS } = await import('@/lib/agent-api/mcp/server')
+    expect(TOOLS.length).toBe(7)
+    for (const tool of TOOLS) expect(tool.annotations.readOnlyHint, tool.name).toBe(true)
+  })
+})
+
 describe('every file that can serve an agent address is an agent route', () => {
-  it('has nothing but routes (and the allowed fallback) on an agent address: no page, layout, template or metadata file', () => {
-    const others = served.filter((e) => !isRouteFile(e.fileName) && !ALLOWED_FALLBACKS.includes(e.file)).map((e) => e.file)
+  it('has nothing but routes (and wildcard pages that a more specific route shadows) on an agent address: no page, layout, template or metadata file', () => {
+    const others = unshadowedOnAgentAddress(entries, NAMED_BARE_V1_FALLBACKS).map((e) => e.file)
     expect(others, 'files on an agent address that are not a route (a page there is served with no token and no check)').toEqual([])
+  })
+
+  it('finds the wildcard page that is shadowed today (so the precedence rule is not passing by finding none)', () => {
+    const pages = served.filter((e) => !isRouteFile(e.fileName)).map((e) => e.file)
+    expect(pages).toContain('app/(app)/[...rest]/page.tsx')
+  })
+
+  describe('the precedence rule, on made-up trees', () => {
+    /** Builds `app/` with the given files and lists what the rule refuses. */
+    function refused(files: string[], named: readonly string[] = NAMED_BARE_V1_FALLBACKS): string[] {
+      const dir = mkdtempSync(path.join(tmpdir(), 'agent-precedence-'))
+      try {
+        for (const f of files) {
+          mkdirSync(path.dirname(path.join(dir, 'app', f)), { recursive: true })
+          writeFileSync(path.join(dir, 'app', f), 'export {}\n')
+        }
+        return unshadowedOnAgentAddress(listAppEntries(dir), named).map((e) => e.file)
+      } finally {
+        rmSync(dir, { recursive: true, force: true })
+      }
+    }
+    const V1 = 'api/v1/[...path]/route.ts'
+    const MCP = 'api/mcp/route.ts'
+    const PAGE = '(app)/[...rest]/page.tsx'
+
+    it('allows the wildcard page when both agent addresses are served by their own routes', () => {
+      expect(refused([V1, MCP, PAGE])).toEqual([])
+    })
+
+    it('refuses a wildcard page with no route shadowing it at all', () => {
+      expect(refused([PAGE])).toEqual(['app/(app)/[...rest]/page.tsx'])
+    })
+
+    it('refuses it when only /api/v1 is shadowed (the state before the MCP route existed)', () => {
+      expect(refused([V1, PAGE])).toEqual(['app/(app)/[...rest]/page.tsx'])
+    })
+
+    it('refuses it when only /api/mcp is shadowed', () => {
+      expect(refused([MCP, PAGE])).toEqual(['app/(app)/[...rest]/page.tsx'])
+    })
+
+    it('refuses it when the MCP route sits at an address that is not exactly /api/mcp', () => {
+      expect(refused([V1, 'api/mcp/x/route.ts', PAGE])).toEqual(['app/(app)/[...rest]/page.tsx'])
+      expect(refused([V1, 'api/[name]/route.ts', PAGE])).toEqual(['app/(app)/[...rest]/page.tsx'])
+    })
+
+    it('refuses a page or a layout at a literal agent address, whatever shadows it', () => {
+      expect(refused([V1, MCP, 'api/mcp/page.tsx'])).toEqual(['app/api/mcp/page.tsx'])
+      expect(refused([V1, MCP, 'api/v1/status/page.tsx'])).toEqual(['app/api/v1/status/page.tsx'])
+      expect(refused([V1, MCP, 'api/v1/layout.tsx'])).toEqual(['app/api/v1/layout.tsx'])
+    })
+
+    it('refuses a wildcard page that can match bare /api/v1 when a required catch-all route is all that serves it', () => {
+      // `api/[x]/page.tsx` matches `/api/v1` with nothing after it, which `api/v1/[...path]` does not serve.
+      expect(refused([V1, MCP, 'api/[x]/page.tsx'])).toEqual(['app/api/[x]/page.tsx'])
+      expect(refused([V1, MCP, '[a]/[b]/page.tsx'])).toEqual(['app/[a]/[b]/page.tsx'])
+    })
+
+    it('allows such a page when an optional catch-all route or a literal /api/v1 route serves bare /api/v1', () => {
+      expect(refused(['api/v1/[[...path]]/route.ts', MCP, 'api/[x]/page.tsx'])).toEqual([])
+      expect(refused([V1, 'api/v1/route.ts', MCP, 'api/[x]/page.tsx'])).toEqual([])
+    })
+
+    it('names the one fallback by file, for bare /api/v1 only', () => {
+      expect(refused([V1, MCP, PAGE])).toEqual([])
+      expect(refused([V1, MCP, PAGE], [])).toEqual(['app/(app)/[...rest]/page.tsx'])
+      // Named, it is still judged for every other agent address.
+      expect(refused([V1, PAGE])).toEqual(['app/(app)/[...rest]/page.tsx'])
+      expect(refused([MCP, PAGE])).toEqual(['app/(app)/[...rest]/page.tsx'])
+      expect(NAMED_BARE_V1_FALLBACKS).toEqual(['app/(app)/[...rest]/page.tsx'])
+    })
+
+    it('does not mind a page that cannot match an agent address', () => {
+      expect(refused([V1, MCP, 'projects/[slug]/page.tsx', 'sign-in/page.tsx', 'layout.tsx'])).toEqual([])
+      expect(refused(['projects/[slug]/page.tsx'])).toEqual([])
+    })
   })
 
   it('finds route files (so the check cannot pass by finding none)', () => {

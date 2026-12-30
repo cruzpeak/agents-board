@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs'
+import path from 'node:path'
 import { expect, test } from '@playwright/test'
-import { addressOfManifestKey, couldServeAgentAddress, exportedNames, isRefusalOfUnexportedMethod, pagesManifestUnexpected, sourceOfManifestKey } from '../tests/support/agent-routes.ts'
+import { NAMED_BARE_V1_FALLBACKS, addressOfManifestKey, couldServeAgentAddress, exportedNames, isRefusalOfUnexportedMethod, listAppEntries, pagesManifestUnexpected, sourceOfManifestKey, unshadowedOnAgentAddress } from '../tests/support/agent-routes.ts'
 import { createAgentWithToken, type TestAgent } from './support/agent-api.ts'
 import { signInAsOwner } from './support/session.ts'
 
@@ -104,16 +105,32 @@ test('POST /api/v1/me is a 405', async ({ request }) => {
   expect(res.status()).toBe(405)
 })
 
-// There is no `/api/mcp` route until task A10, and the proxy does not run for it. It falls to the app's catch-all page
-// (`app/(app)/[...rest]/page.tsx`), whose layout calls requireUser(): with no session that is a redirect to /sign-in, never data
-// (a 404 only for a signed-in person). Task A10 adds the MCP route and replaces this expectation.
-test('GET /api/mcp reaches no data until task A10: with no session it redirects to /sign-in, with or without a token', async ({ request }) => {
-  const res = await request.get('/api/mcp', { maxRedirects: 0 })
-  expect(res.status()).toBe(307)
-  expect(new URL(res.headers()['location']!, 'http://x').pathname).toBe('/sign-in')
-  const withToken = await request.get('/api/mcp', { headers: bearer(agent.token), maxRedirects: 0 })
-  expect(withToken.status()).toBe(307)
-  // A trailing slash is redirected to the plain path by Next itself, before the proxy.
+// `/api/mcp` is the MCP route (task A10), which exports POST only; the proxy does not run for it. Every other method is Next's own
+// 405 (OPTIONS its 204 with no `Access-Control-*`), with or without a token, and a POST with no token is the exact 401 envelope.
+test('/api/mcp: POST with no token is the exact 401; GET, HEAD and DELETE are 405; OPTIONS is 204 without CORS headers', async ({ request }) => {
+  const post = await request.post('/api/mcp', { data: {}, maxRedirects: 0 })
+  expect(post.status()).toBe(401)
+  expect(await post.json()).toEqual({ error: { code: 'unauthorized', message: 'Send a valid agent token as Authorization: Bearer <token>.' } })
+  for (const method of ['GET', 'HEAD', 'DELETE']) {
+    for (const headers of [{}, bearer(agent.token)]) {
+      const res = await request.fetch('/api/mcp', { method, headers, maxRedirects: 0 })
+      expect(res.status(), method).toBe(405)
+    }
+  }
+  const options = await request.fetch('/api/mcp', { method: 'OPTIONS', maxRedirects: 0 })
+  expect(options.status()).toBe(204)
+  expect(Object.keys(options.headers()).filter((h) => h.startsWith('access-control-'))).toEqual([])
+})
+
+test('POST /api/mcp with a valid token and an Origin is a 403 forbidden-origin with no CORS headers', async ({ request }) => {
+  const res = await request.post('/api/mcp', { headers: { ...bearer(agent.token), Origin: 'https://evil.example' }, data: {}, maxRedirects: 0 })
+  expect(res.status()).toBe(403)
+  expect((await res.json()).error.code).toBe('forbidden-origin')
+  expect(res.headers()['access-control-allow-origin']).toBeUndefined()
+  expect(res.headers()['cache-control']).toBe('no-store')
+})
+
+test('/api/mcp/ with a trailing slash is a 308 to /api/mcp', async ({ request }) => {
   const slash = await request.get('/api/mcp/', { maxRedirects: 0 })
   expect(slash.status()).toBe(308)
   expect(new URL(slash.headers()['location']!, 'http://x').pathname).toBe('/api/mcp')
@@ -360,10 +377,22 @@ test('every built route that can serve an agent address answers the 401 envelope
   const keys = Object.keys(manifest).filter((key) => couldServeAgentAddress(addressOfManifestKey(key)))
   expect(keys, 'the agent route is in the manifest').toContain('/api/v1/me/route')
   expect(keys, 'the catch-all is in the manifest').toContain('/api/v1/[...path]/route')
+  expect(keys, 'the MCP route is in the manifest').toContain('/api/mcp/route')
+  // The app's catch-all page can match `/api/mcp` and `/api/v1/...` by its wildcard, but a route on the address wins over it (Next's
+  // own precedence: the more specific address). So a page is skipped only when the source check finds that every agent address it
+  // could match is served by its own route; any other page or file on an agent address fails here.
+  const unshadowed = unshadowedOnAgentAddress(listAppEntries(process.cwd()), NAMED_BARE_V1_FALLBACKS).map((e) => e.file)
+  expect(unshadowed, 'a page or file on an agent address that no route shadows').toEqual([])
+  // The BUILT manifest is judged as well, not only the source: a key that is not a route on an agent address fails unless it is the
+  // one named page (whose answer is the sign-in redirect or the not-found page, never data; the sweep below does not probe it).
+  const notRoutes = keys.filter((key) => !key.endsWith('/route'))
+  for (const key of notRoutes) {
+    const source = sourceOfManifestKey(process.cwd(), key)
+    const rel = source === null ? null : path.relative(process.cwd(), source).split(path.sep).join('/')
+    expect(rel !== null && NAMED_BARE_V1_FALLBACKS.includes(rel), `${key} is a page or another file on an agent address, not a route and not the named fallback`).toBe(true)
+  }
   for (const key of keys) {
-    // The app's catch-all page still serves `/api/mcp` until task A10; its layout redirects a signed-out visitor.
-    if (key === '/(app)/[...rest]/page') continue
-    expect(key.endsWith('/route'), `${key} is a page or another file on an agent address, not a route`).toBe(true)
+    if (!key.endsWith('/route')) continue
     // A concrete address: groups and slots dropped, every wildcard segment becomes `x`.
     const url =
       '/' +

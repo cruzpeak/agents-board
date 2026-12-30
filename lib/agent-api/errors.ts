@@ -32,6 +32,8 @@ export type EdgeCode =
   | 'idempotency-key-reused'
   /** More writes with this token than the limit allows; always carries `Retry-After`. */
   | 'rate-limited'
+  /** A request to `/api/mcp` that carries an `Origin` header: a web page, which no legitimate caller of the MCP server is (decision 62). */
+  | 'forbidden-origin'
 
 export type ApiReason = ApiRefusal['reason'] | EdgeCode
 
@@ -53,6 +55,7 @@ export const STATUS: Record<ApiReason, number> = {
   'request-timeout': 408,
   'idempotency-key-reused': 422,
   'rate-limited': 429,
+  'forbidden-origin': 403,
   forbidden: 403,
   'not-approver': 403,
   stale: 409,
@@ -270,6 +273,7 @@ const EDGE_MESSAGES = {
   'idempotency-key-reused':
     'This Idempotency-Key was already used, within the last 24 hours, for a different request. Send a new key for a new request.',
   'rate-limited': 'Too many writes with this token. Wait as Retry-After says, then try again.',
+  'forbidden-origin': 'This endpoint does not take requests from a web page.',
 } as const
 
 /**

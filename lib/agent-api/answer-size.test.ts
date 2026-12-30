@@ -8,7 +8,10 @@ import { CURSOR_MAX_CHARS, decodeCardsCursor, decodeCriteriaCursor, decodeCursor
 import { STATUS, refusalOutcome, type ApiReason, type ApiRefusal, type Operation } from './errors'
 import { ANSWER_MAX_BYTES, OPEN_LIST_MAX, TAGGED_MAX } from './limits'
 import { cardOut, contentOut, entryOut as writeEntryOut, taggedOut } from './ops'
-import { BLOCKING_LIST_MAX, CARD_CRITERIA_BYTES_MAX, CARD_THREAD_BYTES_MAX, ENTRY_TAGS_MAX, READ_PAGE_BYTES_MAX } from './read-limits'
+import { BLOCKING_LIST_MAX, CARD_CRITERIA_BYTES_MAX, CARD_THREAD_BYTES_MAX, ENTRY_TAGS_MAX, MCP_GET_CARD_BYTES, MCP_READ_BUDGET, READ_PAGE_BYTES_MAX, type ReadBudget } from './read-limits'
+import type { CardOut } from './shape'
+import { cardAnswer, cardBudgetFor, cardSentBytes, dataResult } from './mcp/results'
+import { DATA_PREFACE } from './mcp/text'
 import { boardCardOut, cardDetailOut, cardListOut, entriesOut, entryOut, holdOut, inboxOut, threadOut } from './shape'
 import { fitAnswer } from './write-frame'
 
@@ -65,7 +68,7 @@ const dataReasons = Object.keys(LARGEST).filter((r) => LARGEST[r as ApiReason] !
 
 describe('the largest refusal of every operation and reason', () => {
   it('covers every reason the data layer can give', () => {
-    const edge = new Set<string>(['unauthorized', 'unavailable', 'internal', 'unknown-path', 'bad-json', 'too-large', 'unsupported-media-type', 'request-timeout', 'idempotency-key-reused', 'rate-limited'])
+    const edge = new Set<string>(['unauthorized', 'unavailable', 'internal', 'unknown-path', 'bad-json', 'too-large', 'unsupported-media-type', 'request-timeout', 'idempotency-key-reused', 'rate-limited', 'forbidden-origin'])
     const covered = new Set<string>(dataReasons)
     for (const reason of Object.keys(STATUS)) expect(covered.has(reason) || edge.has(reason), `${reason} has no largest case`).toBe(true)
   })
@@ -168,6 +171,14 @@ describe('the dismiss answer and the inbox page (task A8b)', () => {
     // `next` is the cursor of the last item kept, so the next page starts with the first one left out.
     const last = page(out.items.length)[out.items.length - 1]!
     expect(decodeCursor(out.next!)).toEqual(last.cursor)
+  })
+
+  it('100 largest items at the MCP budget are cut by bytes under 32 KB (task A10)', () => {
+    const out = inboxOut({ items: page(100), hasMore: false, openCount: 100, openCountCapped: false }, MCP_READ_BUDGET.pageBytes)
+    expect(out.items.length).toBeGreaterThan(1)
+    expect(bytes(out)).toBeLessThanOrEqual(MCP_READ_BUDGET.pageBytes)
+    expect(Buffer.byteLength(dataResult(out).content[1]!.text)).toBeLessThanOrEqual(MCP_READ_BUDGET.pageBytes)
+    expect(decodeCursor(out.next!)).toEqual(page(out.items.length)[out.items.length - 1]!.cursor)
   })
 
   it('a page the data layer says has more gets a next even when every item fits', () => {
@@ -400,6 +411,140 @@ describe('the read budgets (task A8d)', () => {
     expect(out.criteriaCount).toBe(150)
     const last = out.criteria[out.criteria.length - 1]!
     expect(decodeCriteriaCursor(out.criteriaNext)).toEqual({ position: last.position, number: last.number })
+  })
+
+  // Task A10: what the MCP read tools answer, at their largest, in bytes of the JSON block (the 2 KB of envelope and sentence are added).
+  describe('at the MCP budget (decision 61)', () => {
+    /** What a model reads: the two text blocks (the data sentence and the JSON), as their own bytes. */
+    const asSent = (value: unknown) => dataResult(value).content.reduce((n, block) => n + Buffer.byteLength(block.text), 0)
+
+    it('a list of cards is cut to a page of at most 32 KB with next on the last one kept', () => {
+      const out = cardListOut({ stages: [{ key: 'k'.repeat(40), name: emoji(100) }], cards: Array.from({ length: 100 }, (_, i) => listCard(i)), nextAfter: null }, MCP_READ_BUDGET.pageBytes)
+      expect(out.cards.length).toBeGreaterThan(1)
+      expect(out.cards.length).toBeLessThan(100)
+      expect(bytes(out)).toBeLessThanOrEqual(MCP_READ_BUDGET.pageBytes)
+      expect(decodeCardsCursor(out.next)).toBe(out.cards[out.cards.length - 1]!.number)
+      expect(asSent(out)).toBeLessThan(33_500)
+    })
+
+    it('a page of entries is cut to at most 32 KB, keeps the first, and says hasMore (one entry alone may be larger: it is never cut)', () => {
+      // The largest single entry is a handoff with every text full: 90,727 bytes (the figures test above). It is the one case where an
+      // answer passes the budget, by the "at least one" rule.
+      const handoff = biggestEntries[4]![1]
+      expect(bytes(entryOut(handoff))).toBe(90_727)
+      const list = Array.from({ length: 100 }, (_, i) => ({ ...handoff, number: i + 1 }))
+      const out = entriesOut({ entries: list, hasMore: false, lastNumber: 100 }, MCP_READ_BUDGET.pageBytes)
+      expect(out.entries).toHaveLength(1)
+      expect(out.entries[0]!.number).toBe(1)
+      expect(out.hasMore).toBe(true)
+      expect(bytes(out)).toBeGreaterThan(MCP_READ_BUDGET.pageBytes)
+      expect(bytes(out)).toBeLessThan(100_000)
+      // Entries that are not the largest are cut by the budget as usual.
+      const small = Array.from({ length: 100 }, (_, i) => ({ ...biggestEntries[3]![1], number: i + 1 }))
+      const cut = entriesOut({ entries: small, hasMore: false, lastNumber: 100 }, MCP_READ_BUDGET.pageBytes)
+      expect(cut.entries.length).toBeGreaterThan(0)
+      expect(cut.entries.length).toBeLessThan(100)
+      expect(bytes(cut)).toBeLessThanOrEqual(MCP_READ_BUDGET.pageBytes)
+    })
+
+    it('the thread part of get_card keeps the newest entries that fit 24 KB, and may keep none', () => {
+      const list = Array.from({ length: 100 }, (_, i) => ({ ...biggestEntries[3]![1], number: i + 1 }))
+      const out = threadOut({ entries: list, hasEarlier: false, lastNumber: 100 }, MCP_READ_BUDGET.cardThreadBytes)
+      expect(out.entries[out.entries.length - 1]!.number).toBe(100)
+      expect(out.hasEarlier).toBe(true)
+      expect(bytes(out)).toBeLessThanOrEqual(MCP_READ_BUDGET.cardThreadBytes)
+      const huge = Array.from({ length: 3 }, (_, i) => ({ ...biggestEntries[0]![1], number: i + 1 }))
+      const none = threadOut({ entries: huge, hasEarlier: false, lastNumber: 3 }, MCP_READ_BUDGET.cardThreadBytes)
+      expect(none.entries).toEqual([])
+      expect(none.hasEarlier).toBe(true)
+    })
+
+    it('the criteria part of get_card keeps what fits 8 KB, with the count and the way on', () => {
+      const criteria = Array.from({ length: 100 }, (_, i) => ({ number: i + 1, text: emoji(2_000), position: i + 1 }))
+      const out = cardDetailOut(maximalCard({ criteria, criteriaCount: 150 }), maxHolds, MCP_READ_BUDGET.cardCriteriaBytes)
+      // The first criterion is always kept (so the way on is named), even when one alone is over the budget.
+      expect(out.criteria).toHaveLength(1)
+      expect(out.criteriaCount).toBe(150)
+      expect(decodeCriteriaCursor(out.criteriaNext)).toEqual({ position: 1, number: 1 })
+      const small = Array.from({ length: 100 }, (_, i) => ({ number: i + 1, text: 'x'.repeat(100), position: i + 1 }))
+      const fit = cardDetailOut(maximalCard({ criteria: small, criteriaCount: 100 }), maxHolds, MCP_READ_BUDGET.cardCriteriaBytes)
+      expect(bytes(fit.criteria)).toBeLessThanOrEqual(MCP_READ_BUDGET.cardCriteriaBytes)
+      expect(fit.criteria.length).toBeGreaterThan(10)
+      expect(fit.criteria.length).toBeLessThan(100)
+    })
+
+    it('get_card of a card with six 10,000-character texts omits them: 290,909 bytes of fields become a known, much smaller size', () => {
+      const out = { card: cardDetailOut(maximalCard(), maxHolds, MCP_READ_BUDGET.cardCriteriaBytes), thread: threadOut({ entries: [], hasEarlier: false, lastNumber: 0 }, MCP_READ_BUDGET.cardThreadBytes) }
+      const { criteria: _criteria, ...core } = out.card
+      // 290,909 less the 14 bytes of `"criteria":[],`, which is not counted: over the threshold, so the texts are omitted.
+      expect(bytes(core)).toBe(CARD_CORE_MAX_BYTES - Buffer.byteLength('"criteria":[],'))
+      const answer = cardAnswer(out) as { card: Record<string, unknown>; textsOmitted: string[] }
+      expect(answer.textsOmitted).toHaveLength(6)
+      const { criteria: _c2, ...omittedCore } = answer.card
+      // What is left is everything that is not one of the six texts, at the limit of every field and in four-byte characters:
+      // the 200-character title, the 2,000-character reason, two 2,000-character links, 20 holds and 30 stages. A figure for the docs.
+      // (Bytes, not characters: this is about 13,000 characters.)
+      expect(bytes(omittedCore)).toBe(51_063)
+    })
+
+    // get_card is read with MCP_READ_BUDGET and, when that answer is over MCP_GET_CARD_BYTES (45,000), once more with the budget
+    // `cardBudgetFor` leaves the criteria and the thread: the same two steps as `getCardFitted` in read-tools.ts, here on shaping input.
+    const readCard = (card: CardDetail, list: ThreadEntry[], budget: ReadBudget, holds: typeof maxHolds): CardOut => ({
+      card: cardDetailOut(card, holds, budget.cardCriteriaBytes),
+      thread: threadOut({ entries: list, hasEarlier: false, lastNumber: list.length }, budget.cardThreadBytes),
+    })
+    const fitted = (card: CardDetail, list: ThreadEntry[], holds: typeof maxHolds) => {
+      const first = readCard(card, list, MCP_READ_BUDGET, holds)
+      const budget = cardBudgetFor(first)
+      return { first, out: budget === null ? first : readCard(card, list, budget, holds), budget }
+    }
+    const noHolds = { items: [], count: 0, countCapped: false }
+    const chars = (out: CardOut) => (DATA_PREFACE + JSON.stringify(cardAnswer(out))).length
+
+    it('get_card of an ordinary large card is read again with what is left of 45,000 bytes: fewer criteria and entries, the way on named, never over', () => {
+      const card = maximalCard({
+        problem: 'p'.repeat(3_000), technicalApproach: 't'.repeat(3_000), testPlan: 'q'.repeat(3_000), qaPlan: 'a'.repeat(3_000), releaseNotes: 'r'.repeat(3_000), designNotes: 'd'.repeat(3_000),
+        title: 'An ordinary title', blockedReason: null, stages: [], branch: 'b', prUrl: null, stagingUrl: null,
+        criteria: Array.from({ length: 100 }, (_, i) => ({ number: i + 1, text: 'c'.repeat(300), position: i + 1 })), criteriaCount: 100,
+      })
+      const list = Array.from({ length: 100 }, (_, i) => ({ ...biggestEntries[0]![1], number: i + 1, body: 'm'.repeat(1_500), tags: { users: [], roles: [] } }))
+      const { first, out, budget } = fitted(card, list, noHolds)
+      expect(cardSentBytes(first)).toBeGreaterThan(MCP_GET_CARD_BYTES) // the first read is over, so the second one happens
+      expect(budget).not.toBeNull()
+      expect(cardSentBytes(out)).toBeLessThanOrEqual(MCP_GET_CARD_BYTES)
+      expect(out.thread.entries.length).toBeLessThan(first.thread.entries.length) // the second read took the thread down to what fits
+      expect(out.card.criteria.length).toBeLessThanOrEqual(first.card.criteria.length)
+      expect(out.card.criteriaNext).not.toBeNull()
+      expect(out.thread.hasEarlier).toBe(true)
+      expect(out.thread.entries[out.thread.entries.length - 1]!.number).toBe(100) // the newest entries stay
+    })
+
+    it('get_card of a card that is already under 45,000 bytes is not read again', () => {
+      const card = maximalCard({ problem: 'p', technicalApproach: 't', testPlan: 'q', qaPlan: 'a', releaseNotes: 'r', designNotes: 'd', title: 'T', blockedReason: null, stages: [], prUrl: null, stagingUrl: null, criteria: [], criteriaCount: 0 })
+      const { budget, first } = fitted(card, [], noHolds)
+      expect(budget).toBeNull()
+      expect(cardSentBytes(first)).toBeLessThan(MCP_GET_CARD_BYTES)
+    })
+
+    it('measured: get_card of the largest possible card (every field at its limit, 20 holds, 30 stages) is over the target by what its own fields take', () => {
+      const criteria = Array.from({ length: 100 }, (_, i) => ({ number: i + 1, text: emoji(2_000), position: i + 1 }))
+      const list = Array.from({ length: 100 }, (_, i) => ({ ...biggestEntries[0]![1], number: i + 1 }))
+      const { out, first } = fitted(maximalCard({ criteria, criteriaCount: 100 }), list, maxHolds)
+      const bare = cardSentBytes({ card: { ...out.card, criteria: [] }, thread: { ...out.thread, entries: [] } })
+      expect(out.thread.entries).toEqual([]) // nothing of the thread is left: get_messages reads it
+      expect(out.thread.hasEarlier).toBe(true)
+      expect(out.card.criteria).toHaveLength(1) // the one criterion the shaping always keeps, so that the way on is named
+      expect(cardSentBytes(first)).toBeGreaterThanOrEqual(cardSentBytes(out))
+      // The figures of the docs (bytes and characters of what the model reads, data sentence included).
+      // `bare` is the answer with no criterion and no entry: the card's own fields, 20 holds, 30 stages and the sentence. `characters`
+      // counts UTF-16 code units (a four-byte character is two), which is what a JavaScript `length` says.
+      expect({ bare, sent: cardSentBytes(out), characters: chars(out) }).toEqual({ bare: 51_465, sent: 59_500, characters: 36_500 })
+    })
+
+    it('get_card_text answers one text of at most 10,000 characters: 40,000 bytes at the very most', () => {
+      const text = emoji(10_000)
+      expect(bytes({ card: 2147483647, version: 2147483647, field: 'technicalApproach', text })).toBeLessThan(40_100)
+    })
   })
 })
 

@@ -62,6 +62,13 @@ const API_FILES = [
   'lib/agent-api/bodies.ts',
   'lib/agent-api/idempotency.ts',
   'lib/agent-api/limits.ts',
+  // Task A10: the MCP adapter sits under lib/agent-api, so the block already covers it; these cases keep it so.
+  'lib/agent-api/mcp/handle.ts',
+  'lib/agent-api/mcp/server.ts',
+  'lib/agent-api/mcp/read-tools.ts',
+  'lib/agent-api/mcp/read-args.ts',
+  'lib/agent-api/mcp/results.ts',
+  'lib/agent-api/mcp/text.ts',
 ]
 const BROWSER_FILES = [
   'app/layout.tsx',

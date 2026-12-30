@@ -14,7 +14,7 @@ describe('STATUS', () => {
   it.each(Object.entries(STATUS) as [ApiReason, number][])('%s is %i', (reason, status) => {
     const table: Record<string, number> = {
       unauthorized: 401, unavailable: 503, internal: 500, 'unknown-path': 404, 'not-found': 404, invalid: 400, 'bad-json': 400,
-      'too-large': 413, 'unsupported-media-type': 415, 'request-timeout': 408, 'idempotency-key-reused': 422, 'rate-limited': 429, forbidden: 403, 'not-approver': 403, stale: 409,
+      'too-large': 413, 'unsupported-media-type': 415, 'request-timeout': 408, 'idempotency-key-reused': 422, 'rate-limited': 429, 'forbidden-origin': 403, forbidden: 403, 'not-approver': 403, stale: 409,
       'stage-changed': 409, 'already-closed': 409, 'already-removed': 409, archived: 422, 'needs-confirmation': 422,
       'handoff-incomplete': 422, 'blocking-open': 422, 'not-ready': 422, 'refining-full': 422, 'not-allowed': 422, 'no-stage': 422,
       'bad-addressee': 422, 'not-a-question': 422, 'not-a-decision': 422, 'no-approver-role': 422, 'nothing-to-remove': 422,
@@ -121,6 +121,7 @@ describe('edgeResponse', () => {
     ['request-timeout', 408],
     ['idempotency-key-reused', 422],
     ['rate-limited', 429],
+    ['forbidden-origin', 403],
   ] as const)('%s is %i with JSON and no-store and no CORS', async (code, status) => {
     const res = edgeResponse(code, code === 'rate-limited' ? { retryAfter: 5 } : {})
     expect(res.status).toBe(status)
@@ -158,6 +159,12 @@ describe('edgeResponse', () => {
     expect(await edgeResponse('request-timeout').json()).toEqual({
       error: { code: 'request-timeout', message: 'The request body did not arrive in time. Send it again with the same Idempotency-Key.' },
     })
+  })
+
+  it('says forbidden-origin in the agreed words, with no details and no Retry-After (decision 62)', async () => {
+    const res = edgeResponse('forbidden-origin')
+    expect(res.headers.get('retry-after')).toBeNull()
+    expect(await res.text()).toBe('{"error":{"code":"forbidden-origin","message":"This endpoint does not take requests from a web page."}}')
   })
 
   it('invalidResponse carries the fields', async () => {

@@ -2,7 +2,7 @@
 type: release
 status: active
 owner: tech-lead
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
 # Production checklist
@@ -151,6 +151,17 @@ Run this after the release that carries the owner's inbox (task A9) and the page
 | 57 | In one board open "Move" on a card and choose a stage without pressing Move. In the other, make another card | The first board shows "Show new activity" and does not redraw until you press it or close the Move form |
 | 58 | Open the Decisions page in one window; in the other, ask a Decision on a card | Within about five seconds the Decisions page lists it, and the header's Decisions number goes up |
 | 59 | With a card page open, disable the checklist agent on the Members tab in the other window | The card page redraws by itself (Waiting on says the agent is disabled, if it waited on it). Enable the agent again |
+
+## The MCP server (milestone 4)
+
+Run this after the release that carries the MCP server's read tools (task A10-1). The browser tests and the database tests prove the rules on a local stack; what only the real host shows is that `/api/mcp` is served, that Claude Code can connect with a token, and that a revoked token stops working at once. Steps 60 and 61 use a token you make yourself and a command you run in your own terminal; nobody else holds it. Use the checklist project and its checklist agent. Step 62 is left for the write tools (task A10-2), so that its number stays with them. Step 45, Sign out, stays the last step: these steps are run before it.
+
+| # | Step | Expected |
+|---|---|---|
+| 60 | On the Members tab, create a token for the checklist agent labelled "mcp check". In your terminal: `read -s AGENTS_BOARD_TOKEN && export AGENTS_BOARD_TOKEN`, paste it (nothing shows) | The token is shown once on the page |
+| 61 | In the same terminal: `claude mcp add --transport http agents-board-check https://agents-board-teal.vercel.app/api/mcp --header "Authorization: Bearer ${AGENTS_BOARD_TOKEN}"`. Your shell expands the variable before Claude Code starts, so the token never appears in your shell history; Claude Code then stores the value in its own configuration until step 64 removes it. Then start `claude` and ask it to call the `whoami` and `inbox` tools of agents-board-check | `whoami` names the checklist agent and the project; `inbox` answers (possibly with no items) |
+| 63 | In the terminal: `curl -s -o /dev/null -w '%{http_code}\n' https://agents-board-teal.vercel.app/api/mcp` | `405` |
+| 64 | Revoke the "mcp check" token on the Members tab. In `claude`, ask it to call `inbox` again. Then run `claude mcp remove agents-board-check` and `unset AGENTS_BOARD_TOKEN` | The call fails with an unauthorized answer; the server is removed |
 
 ## Signing out
 
