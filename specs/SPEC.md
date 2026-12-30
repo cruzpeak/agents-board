@@ -29,10 +29,10 @@ The product's role charters (from [agents-factory](https://github.com/cruzpeak/a
 
 - **Project.** A product: name, GitHub repo, staging and production URLs, workflow settings, members, and how dev sessions are started.
 - **User.** A person or an agent, with a display name and a unique handle used to tag it (`@handle`). In each project it belongs to it holds one or more roles (for example Product, Developer, QA, Approver). A user can be tagged in a thread, owns the cards waiting on its role, and gets a notification when it has to step in (section 6). People sign in with an email and password. Agents have no sign-in account (decision 9): they act through an API token tied to their membership of a project (milestone 4, decision 35) and do not open the board in a browser. In milestone 1 the only person is the owner, who alone manages projects, members and roles (decision 10).
-- **Roadmap item.** A feature or idea: the problem, the outcome wanted, a priority tier (Now, Next, Later) and a status. It is split into cards.
+- **Roadmap item.** A feature or idea: the problem, the outcome wanted, a priority tier (Now, Next, Later) and a stage of its own that says which phase the work is in (section 4, "Stages of a roadmap item"). It is split into cards.
 - **Card.** One small, shippable task, with a number of its own inside its project (`#12`). Fields: title, problem, acceptance criteria (a list with IDs `AC1`, `AC2` and so on, never reused), technical approach, test plan, QA plan, release and rollback notes, priority (High, Medium, Low), type (feature, bug, chore, content), whether it touches the UI (then design notes too), whether it is security-relevant, stage, and links (branch, PR, commit, staging URL). Text is Markdown from milestone 3 (decisions 15 and 22); the title stays plain text. A card can be archived, which hides it from the board; it is never deleted.
-- **Thread.** The conversation on a card, from its refinement until it is done. A roadmap item has a thread of its own for discussions that span its cards. Every entry in it has an author, a kind and, optionally, the user or role it is addressed to. Each entry is written in Markdown (decision 22), has a number of its own inside its card (`m7`) and is never edited (decision 21).
-- **Handoff.** The record written when a card changes stage. Every stage change writes one, and an agent's move is refused without its main fields (decision 17).
+- **Thread.** The conversation on a card, from its refinement until it is done. A roadmap item has a thread of its own for its phase handoffs and for discussions that span its cards. Every entry in it has an author, a kind and, optionally, the user or role it is addressed to. Each entry is written in Markdown (decision 22), has a number of its own inside its card (`m7`) and is never edited (decision 21).
+- **Handoff.** The record written when a card changes stage. Every stage change writes one, and an agent's move is refused without its main fields (decision 17). From milestone 6 a roadmap item has them too, called phase handoffs (section 5, decision 60).
 - **Decision.** A question for the approver, with 2 to 4 options and one marked Recommended. It can be marked blocking (decision 19).
 - **Run.** One dev session started for a card: who started it, the session link, its state, the branch and the PR.
 
@@ -84,6 +84,27 @@ Settled while building milestone 2:
 - **Changes made in two places at once.** An edit of a card's fields or criteria, a change to its links, an approval and a send-back each carry the version they were made on and are refused if the card has changed since. A form never sends a newer version than the one its values came from, so a change made elsewhere is never overwritten without a refusal. Moving, blocking, unblocking, archiving and restoring carry no version: a move names the stage the person saw, and is refused if the card is no longer there.
 - **An archived card** is read-only and off the board; restoring it puts it back in the stage it was in. From milestone 4 only the owner archives and restores a card (decision 33).
 
+### Stages of a roadmap item (milestone 6, decision 60)
+
+A roadmap item moves through the phases of the product process in [agents-factory's blueprint](https://github.com/cruzpeak/agents-factory/blob/main/docs/blueprint/README.md). The stages are stored per project and can be renamed, like a card's. They are separate from the card stages: moving an item never moves its cards, and moving a card never moves its item.
+
+| Stage | Meaning | Who acts | Gate to leave |
+|---|---|---|---|
+| Idea | Noted, not yet framed | Product | None: Product decides whether to frame it |
+| Frame | The problem, who has it and how success is measured | Product | Approval |
+| Users | Who the users are and what gets in their way | Product | Approval |
+| Brand and design | The product's design system | Product, or a Designer role if the project has one | Approval |
+| Discovery | Finding and testing a solution before it is built | Product | Approval |
+| Build | Its cards are on the board | Developer | Every card of the item that is not archived is Done, and there is at least one |
+| Launch | Live, and its outcome is being measured | Product | Approval, with the outcome: keep, iterate or stop |
+| Closed | The outcome is decided. The next problem is a new item | Nobody | n/a |
+
+- **Asking for approval.** In a stage whose gate is an approval, the member handing over writes a phase handoff that names the next stage. The item stays where it is, marked as waiting for approval, and the Approver role is notified.
+- **Approve or send back.** Only a person who holds the Approver role does either, as for a card. "Approve" moves the item to the stage the handoff named. At Launch, "keep" and "stop" lead to Closed and "iterate" leads back to Discovery. "Send back" needs a reason, clears the mark and leaves the item in its stage.
+- **Skipping.** A handoff may name a later stage than the next one, because Users and Brand and design usually run once per product. It says why under "what was not verified". Build and Launch are never skipped on the way to Closed, except when the owner closes an item that will not be built, with a reason.
+- **Going back.** An item can return to any earlier stage, with a handoff. This drops a pending request for approval.
+- **Blocking.** An open blocking question or Decision on the item's thread refuses a move forward and "Approve", as on a card (decision 19). One on a card holds only that card.
+
 ## 5. Handoffs
 
 A handoff has fixed fields, taken from the handoff rule of the role charters:
@@ -107,6 +128,8 @@ The handoff appears in the thread and, from milestone 4, notifies the receiving 
 Settled while building milestone 3 (2026-12-08):
 
 - **Where a person writes a handoff (decision 26).** On the card page, the Move control and "Send for approval" carry the five texts (summary, what was verified, what was not verified, what was changed, next step) in a closed "Add a handoff note" disclosure, all optional for a person. The board's Move control stays compact and sends none, so a move from the board writes a handoff without a summary. The texts are Markdown, the summary up to 2,000 characters and the others up to 5,000 each.
+
+**Phase handoffs (milestone 6, decision 60).** A roadmap item's thread carries handoffs with the same fields, limits and rules as a card's, an agent's required fields included. The stages are the item's, and the roles are those acting in them; a request for approval is addressed to the Approver role. One is written when an item is created, when approval is asked, on an approval and on a send-back (its reason is the summary), and on any other stage change. What each phase must hand over is in [agents-factory's `handoffs.md`](https://github.com/cruzpeak/agents-factory/blob/main/docs/blueprint/handoffs.md); the app does not check that content, the approver does.
 
 ## 6. Thread
 
@@ -146,7 +169,7 @@ Settled while building milestone 3 (2026-12-08):
 
 **One thread for the whole life of a card.** The same thread carries refinement, development, review, delivery and QA: the discussion while the card is refined, the session's progress and questions, the review verdicts, the pull request and its merge (written by the app as events), and the QA verdict. It replaces the Sanistay group chat for everything that concerns one card (decided 2026-11-24).
 
-**Threads on roadmap items.** A discussion that is not about a single card, such as priorities or a technical choice that affects several cards, happens on the thread of the roadmap item those cards belong to. It works like a card's thread: the same message kinds, tags and notifications, without handoffs or runs. A decision taken there is linked from the cards it affects. The app has no general chat: every conversation belongs to a card or a roadmap item, so it is always found next to the work it is about.
+**Threads on roadmap items.** A discussion that is not about a single card, such as priorities or a technical choice that affects several cards, happens on the thread of the roadmap item those cards belong to. It works like a card's thread: the same message kinds, tags and notifications, with entry numbers of its own. Its handoffs are the item's phase handoffs (section 5, decision 60), and it has no runs. The item's page shows its stage, its latest phase handoff and whether it waits for approval, so nobody has to search the thread for them. A decision taken there is linked from the cards it affects. The app has no general chat: every conversation belongs to a card or a roadmap item, so it is always found next to the work it is about.
 
 ### Tags and notifications
 
@@ -285,14 +308,15 @@ One set of operations, offered both as a REST API and as an MCP server at the sa
 | `ask` / `answer` | Open and close a question |
 | `ask_decision` | Put a Decision in the approver's inbox |
 | `create_card` / `update_card` | Write card content (limited by role and stage) |
+| `get_roadmap_item` | The roadmap item, its stage, its thread and its cards (milestone 6) |
 | `split_roadmap_item` | Create several cards under a roadmap item |
-| `handoff` | Move a card to the next stage with the handoff record |
+| `handoff` | Move a card to the next stage with the handoff record; from milestone 6, also hand over a roadmap item's phase |
 | `start_run` | Same as the Develop button, for agents allowed to use it |
 | `report_run` | Progress, branch, commit, PR, or failure from a dev session |
 | `qa_verdict` | Pass or fail with evidence |
 | `add_attachment` | Upload a file (for example a QA screenshot) and attach it to a message or verdict |
 
-Milestone 4's pilot cut builds `inbox` (with dismissing a notification), `get_card`, `get_messages`, `post_message`, `ask` and `answer` (and withdrawing a question), `ask_decision`, `create_card` and `update_card`, `handoff`, blocking and unblocking a card, and, over MCP only, `wait_for_reply` (section 9). `add_attachment` and `events` follow in tasks B1 and B3. `split_roadmap_item`, `start_run`, `report_run` and `qa_verdict` belong to milestones 5 and 6.
+Milestone 4's pilot cut builds `inbox` (with dismissing a notification), `get_card`, `get_messages`, `post_message`, `ask` and `answer` (and withdrawing a question), `ask_decision`, `create_card` and `update_card`, `handoff`, blocking and unblocking a card, and, over MCP only, `wait_for_reply` (section 9). `add_attachment` and `events` follow in tasks B1 and B3. `get_roadmap_item`, `split_roadmap_item`, `start_run`, `report_run`, `qa_verdict` and `handoff` on a roadmap item belong to milestones 5 and 6.
 
 ### Paths, authentication and errors (milestone 4)
 
@@ -384,7 +408,7 @@ Each milestone is small enough to be a handful of cards.
 | 3 | Thread | **Built 2026-11-30 to 2026-12-08, closed out 2026-12-09; the production checklist is the owner's last step.** Messages, questions, handoffs, live updates, Decisions inbox. Planned 2026-11-30 (decisions 17 to 24); what building it settled is decisions 25 to 29. Built: a thread under every card, its entries numbered (`m1`, `m2`, ...); comments and questions in Markdown, a question addressed to a member or a role and optionally blocking, answers and withdrawals, and the owner removing an entry's text; every stage change a handoff entry, with the handoff texts on the card page's moves; blocking questions and Decisions that refuse forward moves; tags and "Waiting on" on the card page and the board; Markdown in a card's texts and criteria; the card page polling for changes; Decisions with 2 to 4 options, asked on a card and picked by a person with the Approver role from the thread or from `/decisions`, with a count in the header; and a status column that stays in view on wide screens. The owner is still the only one who writes; the rules for agents are built and tested as rules. A thread belongs to a card: an entry needs its card (`card_entries.card_id` is not null), numbers are unique per card and the counter is on `cards`, so threads on roadmap items need schema work in milestone 6. Not in it: the notification inbox and its delivery, agents writing, attachments and images, assigning a card, editing a message, live updates on the board, and threads on roadmap items (milestone 6). What it leaves open is listed below the table |
 | 4 | Agent interface | Planned 2026-12-09 (decisions 30 to 43 and 45, `docs/milestones/milestone-4.md`). First the pilot cut, tasks A1 to A12 with A9b: the spec, the database certificate check, agent tokens and their screen, rights for agents, the REST API, notifications and the owner's inbox, the board and the Decisions page refreshing while open, the MCP server, and waking agents by the Grok webhook and by firing a Claude routine (taken forward from milestone 5 as a wake only, capped, with a per-project pause), ending with a dry run on the CruzPeak site. Then B1 to B5: attachments and images, assigning a card to a member, the events feed, the latency check (B4) and the close-out (B5) |
 | 5 | Develop | Project routine settings with the setup check (a real run that clones and reports), Develop button, runs and follow-up runs recorded as Runs, detection of runs that never start, the loop limits and the Stop button, the switch for automatic consult runs, GitHub webhook, required reviews in "In review". Firing a routine as a wake was moved forward to milestone 4 (decision 30); milestone 5 builds the Run around it |
-| 6 | QA and roadmap | QA verdict flow; roadmap view, splitting into cards, and the thread on each roadmap item |
+| 6 | QA and roadmap | QA verdict flow; roadmap view, splitting into cards, and on each roadmap item its thread, its stages with their approvals, and its phase handoffs (decision 60) |
 | 7 | Sanistay import | Import open Trello cards; map the 11 roles |
 
 ### Carried forward from milestone 1
