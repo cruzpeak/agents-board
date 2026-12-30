@@ -16,7 +16,7 @@ const NUMBER_TEXT = (max: number, pattern: RegExp) => z.string().regex(pattern).
 type ParamSpec = { schema: z.ZodType<unknown>; message: string }
 type Params = Readonly<Record<string, ParamSpec>>
 
-const AFTER_MESSAGE = 'Give the next value of an earlier answer, unchanged.'
+export const AFTER_MESSAGE = 'Give the next value of an earlier answer, unchanged.'
 
 /**
  * The `after` of a path: a cursor of that path's own kind. Its length, characters, text and numbers are all checked here, before

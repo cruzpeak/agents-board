@@ -35,10 +35,29 @@ export const READ_STATEMENT_TIMEOUT_MS = 3_000
  */
 export const READ_IDLE_IN_TRANSACTION_MS = 10_000
 
-/** The budgets a read operation applies; the REST routes pass `REST_READ_BUDGET`, task A10's tools may pass smaller ones. */
+/** The budgets a read operation applies; the REST routes pass `REST_READ_BUDGET`, the MCP tools `MCP_READ_BUDGET` (decision 61). */
 export type ReadBudget = { pageBytes: number; cardCriteriaBytes: number; cardThreadBytes: number }
 export const REST_READ_BUDGET: ReadBudget = Object.freeze({
   pageBytes: READ_PAGE_BYTES_MAX,
   cardCriteriaBytes: CARD_CRITERIA_BYTES_MAX,
   cardThreadBytes: CARD_THREAD_BYTES_MAX,
 })
+
+/**
+ * What the MCP read tools pass (decision 61). A tool answer lands in a model's context: Claude Code warns over 10,000 tokens, caps
+ * an answer at 25,000 tokens and saves text over 50,000 characters to a file. These keep a list answer to a page of about 32 KB
+ * of JSON (the shaping counts the bytes of what it sends; it always keeps at least one entry, so one entry larger than the
+ * budget is still sent whole). Paging, `next`, `hasMore` and `hasEarlier` work at any budget, so a smaller one only means more pages.
+ */
+export const MCP_READ_BUDGET: ReadBudget = Object.freeze({
+  pageBytes: 32_768,
+  cardCriteriaBytes: 8_192,
+  cardThreadBytes: 24_576,
+})
+
+/**
+ * `get_card` answers the card's own fields whole while the card without its criteria and thread serializes to at most this many
+ * bytes. Above it, each of the six long texts is replaced by `{ omitted: true, chars }` and `get_card_text` returns one whole
+ * (decision 61). The card's own fields are never cut: they reach 290,909 bytes at their limits.
+ */
+export const MCP_CARD_CORE_BYTES = 24_576

@@ -22,6 +22,7 @@
     "create-user:local": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --conditions=react-server --env-file=.env.local scripts/create-user.ts"
   },
   "dependencies": {
+    "@modelcontextprotocol/server": "2.6.0",
     "@supabase/ssr": "0.12.7",
     "@supabase/supabase-js": "2.119.2",
     "@ui-sdk/core": "0.1.0-beta.16",
@@ -42,6 +43,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@modelcontextprotocol/client": "2.6.0",
     "@next/eslint-plugin-next": "16.4.6",
     "@playwright/test": "1.65.1",
     "@tailwindcss/postcss": "4.3.5",
