@@ -27,7 +27,7 @@ This is the plan for the owner to approve. It starts when milestone 3 is closed 
 | A8e | A notice to the asker when someone else withdraws their question or Decision (decision 49) | Merged (#68) |
 | A9 | The owner's inbox screen | Merged (agents-office #69; brought into agents-board by #1) |
 | A9b | The board, the Decisions page and the inbox page refresh while open | Pull request #6, in review |
-| A10-1 | MCP server: the read tools (A10 is built in three pull requests: reads, writes, `wait_for_reply`) | Pull request #PR, in review |
+| A10-1 | MCP server: the read tools (A10 is built in three pull requests: reads, writes, `wait_for_reply`) | Pull request #13, in review |
 | A10-2, A10-3 | MCP server: the write tools; `wait_for_reply` | Not started |
 | A11, A12 | | Not started |
 | B1 to B5 | | Not started |
