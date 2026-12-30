@@ -61,3 +61,11 @@ export const MCP_READ_BUDGET: ReadBudget = Object.freeze({
  * (decision 61). The card's own fields are never cut: they reach 290,909 bytes at their limits.
  */
 export const MCP_CARD_CORE_BYTES = 24_576
+
+/**
+ * The target for the whole `get_card` result (both text blocks, the data sentence included). The card's own fields are shaped
+ * first; the criteria part and the thread part then take what is left of this, never more than their `MCP_READ_BUDGET` limits, and
+ * fewer items (down to none of the thread, and one criterion) when little is left, with the cursor to read on with `get_criteria`
+ * and `get_messages`. A card whose own fields alone pass it is the residual case: it is measured, not cut (decision 61).
+ */
+export const MCP_GET_CARD_BYTES = 45_000

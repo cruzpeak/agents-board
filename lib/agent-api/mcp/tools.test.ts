@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentContext } from '@/lib/agent-auth/authenticate'
 import type { Db } from '@/lib/db/types'
+import { CURSOR_MAX_CHARS, LIST_CURSOR_MAX_CHARS } from '../cursor'
 import { MCP_READ_BUDGET, REST_READ_BUDGET } from '../read-limits'
 import { READ_TOOLS } from './read-tools'
 import { TOOLS, listedTools } from './server'
@@ -81,6 +82,28 @@ describe('the tool list of part one', () => {
         // Either it ran (and the database stub failed it) or a value was refused: never "unknown argument".
         expect(text, `${tool.name}.${name}`).not.toMatch(/Unknown argument|This tool takes/)
       }
+    }
+  })
+})
+
+describe('the declared limits are what the code enforces, never stricter', () => {
+  const props = (tool: string) => (listedTools().find((t) => t.name === tool)!.inputSchema.properties ?? {}) as Record<string, { maxLength?: number; pattern?: string }>
+
+  it('declares the cursor lengths of cursor.ts and the stage key rule of input.ts', () => {
+    expect(props('inbox').after!.maxLength).toBe(CURSOR_MAX_CHARS)
+    expect(props('list_cards').after!.maxLength).toBe(LIST_CURSOR_MAX_CHARS)
+    expect(props('get_criteria').after!.maxLength).toBe(LIST_CURSOR_MAX_CHARS)
+    expect(props('list_cards').stage).toMatchObject({ maxLength: 40, pattern: '^[a-z0-9]+(-[a-z0-9]+)*$' })
+  })
+
+  it('lets a stage key through the code exactly where the schema does', async () => {
+    const { maxLength, pattern } = props('list_cards').stage!
+    const re = new RegExp(pattern!)
+    const tool = READ_TOOLS.find((t) => t.name === 'list_cards')!
+    for (const stage of ['a', 'in-development', 'a'.repeat(40), 'a'.repeat(41), 'A', 'a--b', '-a', 'a b', '']) {
+      const declared = stage.length <= maxLength! && re.test(stage)
+      const text = (await tool.run(db, agent, { stage })).content[0]!.text
+      expect(!text.includes('Some values are not valid'), JSON.stringify(stage)).toBe(declared)
     }
   })
 })

@@ -5,10 +5,12 @@ import { describeAgent } from '@/lib/agent-auth/me'
 import type { Db, Tx } from '@/lib/db/types'
 import { INBOX_PAGE_DEFAULT } from '@/lib/notifications/limits'
 import { isDbTimeout } from '../calls'
-import { edgeResult, invalidResult, refusalResult, dataResult, cardAnswer, type ToolResult } from './results'
+import { edgeResult, invalidResult, refusalResult, dataResult, cardAnswer, cardBudgetFor, type ToolResult } from './results'
+import type { CardOut } from '../shape'
 import { failureStatus, type Operation } from '../errors'
 import { ReadCut, describeHead, inReadTransaction } from '../frame'
 import { getCardOp, inboxOp, listCardsOp, listCriteriaOp, listEntriesOp, type OpResult } from '../ops'
+import { CURSOR_MAX_CHARS, LIST_CURSOR_MAX_CHARS } from '../cursor'
 import { MCP_READ_BUDGET, READ_PAGE_DEFAULT } from '../read-limits'
 import { decodeAfter, parseReadArguments, type ReadArgs, type ReadArgsSpec } from './read-args'
 import { TOOL_TEXT } from './text'
@@ -31,7 +33,10 @@ export type ToolDefinition = {
 }
 
 const CARD = { type: 'integer', minimum: 1, maximum: 2147483647, description: 'The card number.' } as const
-const AFTER = { type: 'string', description: 'The next value of an earlier answer, unchanged.' } as const
+/** `after`: the `next` of an earlier answer. The length is the longest cursor the code accepts for that read (`cursor.ts`). */
+const afterOf = (maxLength: number) => ({ type: 'string', maxLength, description: 'The next value of an earlier answer, unchanged.' }) as const
+const AFTER_INBOX = afterOf(CURSOR_MAX_CHARS)
+const AFTER_LIST = afterOf(LIST_CURSOR_MAX_CHARS)
 const LIMIT = { type: 'integer', minimum: 1, maximum: 100, description: 'How many to return, 1 to 100.' } as const
 
 const schema = (properties: Json, required: string[] = []): Json => ({
@@ -87,7 +92,17 @@ const whoami: ToolDefinition = {
   annotations: { readOnlyHint: true, openWorldHint: false },
   run: (db, agent, args) =>
     readTool(db, 'whoami', 'me', args, NO_ARGS, async (tx) => {
-      const described = await describeAgent(tx, agent)
+      let described: Awaited<ReturnType<typeof describeAgent>>
+      try {
+        described = await describeAgent(tx, agent)
+      } catch (error) {
+        // `meResponse` answers 503 unavailable for any failure of this read that is not a timeout (the frame answers a timeout 503 too):
+        // the tool answers what REST answers for the same failure, not `internal`.
+        unstable_rethrow(error)
+        if (isDbTimeout(error)) throw error
+        console.error(`agent mcp whoami failed: ${describeHead(error)}`)
+        return edgeResult('unavailable')
+      }
       // The token's row is gone (revoked since authentication): REST answers 401 here.
       return described === null ? edgeResult('unauthorized') : dataResult(described)
     }),
@@ -96,7 +111,7 @@ const whoami: ToolDefinition = {
 const inbox: ToolDefinition = {
   name: 'inbox',
   ...TOOL_TEXT.inbox,
-  inputSchema: schema({ after: AFTER, limit: LIMIT }),
+  inputSchema: schema({ after: AFTER_INBOX, limit: LIMIT }),
   annotations: { readOnlyHint: true, openWorldHint: false },
   run: (db, agent, args) =>
     readTool(db, 'inbox', 'inbox', args, { query: 'inbox', names: ['after', 'limit'], card: false, field: false }, async (tx, { values }) => {
@@ -110,9 +125,9 @@ const listCards: ToolDefinition = {
   name: 'list_cards',
   ...TOOL_TEXT.list_cards,
   inputSchema: schema({
-    stage: { type: 'string', description: 'A stage key, such as in-development.' },
+    stage: { type: 'string', maxLength: 40, pattern: '^[a-z0-9]+(-[a-z0-9]+)*$', description: 'A stage key, such as in-development.' },
     waitingOnMe: { type: 'boolean', description: 'true: only the cards waiting on this agent.' },
-    after: AFTER,
+    after: AFTER_LIST,
     limit: LIMIT,
   }),
   annotations: { readOnlyHint: true, openWorldHint: false },
@@ -141,8 +156,20 @@ const getCard: ToolDefinition = {
   annotations: { readOnlyHint: true, openWorldHint: false },
   run: (db, agent, args) =>
     readTool(db, 'get_card', 'get-card', args, { query: 'card', names: [], card: true, field: false }, async (tx, { card }) =>
-      answer('get-card', await getCardOp(tx, agent, { number: card! }, MCP_READ_BUDGET), cardAnswer),
+      answer('get-card', await getCardFitted(tx, agent, card!), cardAnswer),
     ),
+}
+
+/**
+ * The card as `get_card` reads it: with `MCP_READ_BUDGET`, and when that answer is over `MCP_GET_CARD_BYTES` read again (the same
+ * transaction is repeatable read, so the same data) with the budget `cardBudgetFor` leaves the criteria and the thread. Passing a
+ * budget is all it does to `getCardOp`.
+ */
+async function getCardFitted(tx: Tx, agent: AgentContext, number: number): Promise<OpResult<CardOut>> {
+  const first = await getCardOp(tx, agent, { number }, MCP_READ_BUDGET)
+  if (!first.ok) return first
+  const budget = cardBudgetFor(first.value)
+  return budget === null ? first : getCardOp(tx, agent, { number }, budget)
 }
 
 const getCardText: ToolDefinition = {
@@ -167,7 +194,7 @@ const getCardText: ToolDefinition = {
 const getCriteria: ToolDefinition = {
   name: 'get_criteria',
   ...TOOL_TEXT.get_criteria,
-  inputSchema: schema({ card: CARD, after: AFTER, limit: LIMIT }, ['card']),
+  inputSchema: schema({ card: CARD, after: AFTER_LIST, limit: LIMIT }, ['card']),
   annotations: { readOnlyHint: true, openWorldHint: false },
   run: (db, agent, args) =>
     readTool(db, 'get_criteria', 'list-criteria', args, { query: 'criteria', names: ['after', 'limit'], card: true, field: false }, async (tx, { card, values }) => {

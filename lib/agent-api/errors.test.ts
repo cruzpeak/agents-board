@@ -161,7 +161,7 @@ describe('edgeResponse', () => {
     })
   })
 
-  it('says forbidden-origin in the agreed words, with no details and no Retry-After (decision 63)', async () => {
+  it('says forbidden-origin in the agreed words, with no details and no Retry-After (decision 62)', async () => {
     const res = edgeResponse('forbidden-origin')
     expect(res.headers.get('retry-after')).toBeNull()
     expect(await res.text()).toBe('{"error":{"code":"forbidden-origin","message":"This endpoint does not take requests from a web page."}}')

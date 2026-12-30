@@ -40,7 +40,10 @@ export function buildMcpServer(db: Db, agent: AgentContext): Server {
   server.setRequestHandler('tools/list', () => ({ tools: listedTools() }))
   server.setRequestHandler('tools/call', (request) => {
     const tool = typeof request.params.name === 'string' ? byName.get(request.params.name) : undefined
-    // The SDK's own answer for a name that is not a tool (-32602). The name is not echoed.
+    // The answer for a name that is not a tool (-32602): this handler does not echo the name. That holds for this path only: the SDK's own
+    // protocol errors, which come before any handler, quote the caller's `Mcp-Method`, `MCP-Protocol-Version`, `Mcp-Name`/`params.name`
+    // and claimed revision back to the same authenticated caller as JSON. Accepted (specs/features/agents.md, "What the SDK says back
+    // about a request"); nothing stored and no token is in those answers, and `logProtocolError` logs the error's name and code only.
     if (tool === undefined) throw new ProtocolError(ProtocolErrorCode.InvalidParams, 'Unknown tool.')
     return tool.run(db, agent, request.params.arguments)
   })

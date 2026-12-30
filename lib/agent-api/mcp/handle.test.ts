@@ -141,8 +141,7 @@ describe('the order of a request after authentication', () => {
   })
 
   it('leaves the SDK its own answers for protocol mistakes: a missing version header, a mismatched method, an Accept without both types', async () => {
-    const noHeader = await handleMcp(db, agentA, modern('tools/list', {}, 1, {}).clone())
-    expect(noHeader.status).toBe(200)
+    // (`modern()` always sets the version header, so the missing-header case is built by hand.)
     const missing = post({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: { _meta: META } }, { 'mcp-method': 'tools/list' })
     const a = await handleMcp(db, agentA, missing)
     expect(a.status).toBe(400)
@@ -201,11 +200,19 @@ describe('the 2026-07-28 revision', () => {
   })
 
   it('does not know the events stream, resources, prompts or ping', async () => {
-    for (const method of ['events/stream', 'resources/list', 'prompts/list', 'resources/read', 'completion/complete']) {
+    for (const method of ['events/stream', 'resources/list', 'prompts/list', 'resources/read', 'completion/complete', 'ping']) {
       const res = await handleMcp(db, agentA, modern(method))
       expect(res.headers.get('content-type'), method).toContain('application/json')
       expect((await json(res)).error, method).toBeTruthy()
     }
+  })
+
+  it('says what ping answers on each leg: method not found on the 2026-07-28 leg, an empty result on the 2025 leg', async () => {
+    const newer = await handleMcp(db, agentA, modern('ping'))
+    expect((await json(newer)).error.code).toBe(-32601)
+    const older = await handleMcp(db, agentA, legacy('ping', undefined))
+    expect(older.status).toBe(200)
+    expect((await json(older)).result).toEqual({})
   })
 
   it('answers an unknown tool with the SDK error -32602 and does not echo the name', async () => {
@@ -272,6 +279,15 @@ describe('the 2025 revision and earlier (served without a session, and without a
   it('keeps Accept as the SDK checks it: both types, else 406', async () => {
     const res = await handleMcp(db, agentA, legacy('initialize', INIT, 1, { accept: 'application/json' }))
     expect(res.status).toBe(406)
+  })
+
+  it('logs one transport error once, not once for the transport and once for the server', async () => {
+    logged.length = 0
+    await handleMcp(db, agentA, legacy('initialize', INIT, 1, { accept: 'application/json' }))
+    // The SDK chains the transport's errors to the server's `onerror`: setting both would log the same error twice.
+    expect(logged.length).toBeLessThanOrEqual(1)
+    const again = new Set(logged)
+    expect(again.size).toBe(logged.length)
   })
 })
 
@@ -395,5 +411,76 @@ describe('a failure inside a tool', () => {
     const { text } = await call('get_messages', { card: 3 })
     expect(JSON.parse(JSON.parse(text).result.content[0].text).error.code).toBe('unavailable')
     expect(logged.join('\n')).not.toContain(TOKEN_LIKE)
+  })
+})
+
+describe('an argument named __proto__, constructor or prototype', () => {
+  for (const key of ['__proto__', 'constructor', 'prototype']) {
+    for (const era of ['modern', 'legacy'] as const) {
+      it(`is refused as invalid before the SDK sees it: ${key}, ${era} leg, no database read`, async () => {
+        // JSON.parse makes `__proto__` an own property, as a real request body does.
+        const raw = `{"jsonrpc":"2.0","id":7,"method":"tools/call","params":${era === 'modern' ? `{"_meta":${JSON.stringify(META)},` : '{'}"name":"list_cards","arguments":{"${key}":{"slug":"other"}}}}`
+        const headers: Record<string, string> = era === 'modern' ? { 'mcp-protocol-version': '2026-07-28', 'mcp-method': 'tools/call', 'mcp-name': 'list_cards' } : {}
+        const res = await handleMcp(db, agentA, post(null, headers, raw))
+        expect(res.status).toBe(200)
+        const body = await json(res)
+        expect(body.id).toBe(7)
+        expect(body.result.isError).toBe(true)
+        expect(JSON.parse(body.result.content[0].text).error.code).toBe('invalid')
+        expect(transactions).toBe(0)
+        expectPlain(res)
+      })
+    }
+  }
+
+  it('does not refuse the same words as values, or as keys of an ordinary call', async () => {
+    failWith = new Error('stop here')
+    const res = await handleMcp(db, agentA, modern('tools/call', { name: 'list_cards', arguments: { stage: 'constructor' } }))
+    expect(res.status).toBe(200)
+    expect(transactions).toBe(1) // it reached the tool, which reached the database
+  })
+})
+
+describe('what the SDK says back about a request (accepted, decision 61)', () => {
+  // The SDK's own protocol errors quote what the caller sent, to that caller, as JSON: the Mcp-Method header and the method it
+  // mismatches, MCP-Protocol-Version and the revision claimed in `_meta`, Mcp-Name and `params.name`. Nothing stored and no token is in
+  // those answers, and the log line holds the error's name and code only.
+  const MARK = (what: string) => `MARKER${what}Z9`
+  const modernHeaders = (over: Record<string, string>) => ({ 'mcp-protocol-version': '2026-07-28', 'mcp-method': 'tools/list', ...over })
+  const listBody = (meta: Record<string, unknown> = META) => ({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: { _meta: meta } })
+
+  it('echoes a header value that disagrees with the body, and a claimed revision, in the answer to that request only', async () => {
+    const cases: [string, Request][] = [
+      ['METHOD', post(listBody(), modernHeaders({ 'mcp-method': MARK('METHOD') }))],
+      ['VERSION', post(listBody(), modernHeaders({ 'mcp-protocol-version': MARK('VERSION') }))],
+      ['CLAIM', post(listBody({ ...META, 'io.modelcontextprotocol/protocolVersion': MARK('CLAIM') }), modernHeaders({ 'mcp-protocol-version': MARK('CLAIM') }))],
+      ['NAME', post({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { _meta: META, name: 'whoami', arguments: {} } }, modernHeaders({ 'mcp-method': 'tools/call', 'mcp-name': MARK('NAME') }))],
+    ]
+    for (const [what, request] of cases) {
+      const res = await handleMcp(db, agentA, request)
+      expect(res.status, what).toBe(400)
+      const text = await res.text()
+      expect(text, what).toContain(MARK(what))
+      for (const [other] of cases.filter(([o]) => o !== what)) expect(text, `${what} carries ${other}`).not.toContain(MARK(other))
+      expect(text).not.toContain(TOKEN_LIKE)
+      expect(text).not.toContain(agentA.slug)
+    }
+    // A later request does not see an earlier one's words.
+    const later = await (await handleMcp(db, agentA, modern('tools/list'))).text()
+    for (const what of ['METHOD', 'VERSION', 'CLAIM', 'NAME']) expect(later).not.toContain(MARK(what))
+  })
+
+  it('never echoes an unknown method or an unknown tool, and logs name and code only', async () => {
+    for (const request of [
+      modern('MARKERUNKNOWNMETHOD'),
+      modern('tools/call', { name: 'MARKERUNKNOWNTOOL', arguments: {} }),
+      legacy('MARKERUNKNOWNMETHOD', undefined),
+      legacy('tools/call', { name: 'MARKERUNKNOWNTOOL', arguments: {} }),
+    ]) {
+      const text = await (await handleMcp(db, agentA, request)).text()
+      expect(text).not.toContain('MARKERUNKNOWN')
+    }
+    expect([...logged, ...everythingElse].join('\n')).not.toContain('MARKER')
+    for (const line of logged) expect(line).toMatch(/^agent mcp [a-z_ ]*failed: name=\w+ code=\S+$|^agent mcp protocol error: name=\w+ code=\S+$/)
   })
 })

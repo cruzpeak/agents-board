@@ -1,7 +1,7 @@
 import { errorBody } from '@/lib/agent-auth/responses'
 import { detailsOf, edgeResponse, messageFor, type ApiRefusal, type EdgeCode, type Operation } from '../errors'
 import { jsonBytes } from '../budget'
-import { MCP_CARD_CORE_BYTES } from '../read-limits'
+import { MCP_CARD_CORE_BYTES, MCP_GET_CARD_BYTES, MCP_READ_BUDGET, type ReadBudget } from '../read-limits'
 import type { CardOut } from '../shape'
 import { DATA_PREFACE } from './text'
 
@@ -53,4 +53,27 @@ export function cardAnswer(out: CardOut, coreBytes: number = MCP_CARD_CORE_BYTES
   const card: Record<string, unknown> = { ...out.card }
   for (const field of LONG_TEXT_FIELDS) card[field] = { omitted: true, chars: out.card[field].length } satisfies OmittedText
   return { ...out, card, textsOmitted: [...LONG_TEXT_FIELDS] }
+}
+
+/** The bytes a model reads for a `get_card` answer: the data sentence and the JSON, as `dataResult` sends them. */
+export const cardSentBytes = (out: CardOut): number => Buffer.byteLength(DATA_PREFACE) + jsonBytes(cardAnswer(out))
+
+/** Room kept back for what a cut adds: a criteria cursor and `hasEarlier` turning true, a comma or two. */
+const CUT_RESERVE_BYTES = 256
+
+/**
+ * The budget for a second read of the card when its first answer (made with `MCP_READ_BUDGET`) is over `maxBytes`, or `null` when
+ * it is not. The card's own fields, shaped as `cardAnswer` shapes them, come first; the criteria part and then the thread part take
+ * what is left, never more than their `MCP_READ_BUDGET` limits. The shaping keeps one criterion whatever the budget (so the
+ * way on is named) and may keep no entry of the thread, so a card whose own fields are over the target still comes back over it:
+ * that is the residual case, measured by `answer-size.test.ts` and written in the spec. Pure.
+ */
+export function cardBudgetFor(first: CardOut, maxBytes: number = MCP_GET_CARD_BYTES): ReadBudget | null {
+  if (cardSentBytes(first) <= maxBytes) return null
+  const bare: CardOut = { card: { ...first.card, criteria: [] }, thread: { ...first.thread, entries: [] } }
+  const room = Math.max(0, maxBytes - cardSentBytes(bare) - CUT_RESERVE_BYTES)
+  const criteriaBudget = Math.min(MCP_READ_BUDGET.cardCriteriaBytes, room)
+  const criteriaUsed = Math.min(jsonBytes(first.card.criteria), criteriaBudget)
+  const threadBudget = Math.min(MCP_READ_BUDGET.cardThreadBytes, Math.max(0, room - criteriaUsed))
+  return { pageBytes: MCP_READ_BUDGET.pageBytes, cardCriteriaBytes: criteriaBudget, cardThreadBytes: threadBudget }
 }

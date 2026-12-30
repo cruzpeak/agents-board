@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs'
+import path from 'node:path'
 import { expect, test } from '@playwright/test'
-import { addressOfManifestKey, couldServeAgentAddress, exportedNames, isRefusalOfUnexportedMethod, listAppEntries, pagesManifestUnexpected, sourceOfManifestKey, unshadowedOnAgentAddress } from '../tests/support/agent-routes.ts'
+import { NAMED_BARE_V1_FALLBACKS, addressOfManifestKey, couldServeAgentAddress, exportedNames, isRefusalOfUnexportedMethod, listAppEntries, pagesManifestUnexpected, sourceOfManifestKey, unshadowedOnAgentAddress } from '../tests/support/agent-routes.ts'
 import { createAgentWithToken, type TestAgent } from './support/agent-api.ts'
 import { signInAsOwner } from './support/session.ts'
 
@@ -380,11 +381,18 @@ test('every built route that can serve an agent address answers the 401 envelope
   // The app's catch-all page can match `/api/mcp` and `/api/v1/...` by its wildcard, but a route on the address wins over it (Next's
   // own precedence: the more specific address). So a page is skipped only when the source check finds that every agent address it
   // could match is served by its own route; any other page or file on an agent address fails here.
-  const unshadowed = unshadowedOnAgentAddress(listAppEntries(process.cwd())).map((e) => e.file)
+  const unshadowed = unshadowedOnAgentAddress(listAppEntries(process.cwd()), NAMED_BARE_V1_FALLBACKS).map((e) => e.file)
   expect(unshadowed, 'a page or file on an agent address that no route shadows').toEqual([])
+  // The BUILT manifest is judged as well, not only the source: a key that is not a route on an agent address fails unless it is the
+  // one named page (whose answer is the sign-in redirect or the not-found page, never data; the sweep below does not probe it).
+  const notRoutes = keys.filter((key) => !key.endsWith('/route'))
+  for (const key of notRoutes) {
+    const source = sourceOfManifestKey(process.cwd(), key)
+    const rel = source === null ? null : path.relative(process.cwd(), source).split(path.sep).join('/')
+    expect(rel !== null && NAMED_BARE_V1_FALLBACKS.includes(rel), `${key} is a page or another file on an agent address, not a route and not the named fallback`).toBe(true)
+  }
   for (const key of keys) {
     if (!key.endsWith('/route')) continue
-    expect(key.endsWith('/route'), `${key} is a page or another file on an agent address, not a route`).toBe(true)
     // A concrete address: groups and slots dropped, every wildcard segment becomes `x`.
     const url =
       '/' +

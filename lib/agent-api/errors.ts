@@ -32,7 +32,7 @@ export type EdgeCode =
   | 'idempotency-key-reused'
   /** More writes with this token than the limit allows; always carries `Retry-After`. */
   | 'rate-limited'
-  /** A request to `/api/mcp` that carries an `Origin` header: a web page, which no legitimate caller of the MCP server is (decision 63). */
+  /** A request to `/api/mcp` that carries an `Origin` header: a web page, which no legitimate caller of the MCP server is (decision 62). */
   | 'forbidden-origin'
 
 export type ApiReason = ApiRefusal['reason'] | EdgeCode

@@ -185,8 +185,9 @@ export function captureLogs() {
     /** Text that must never appear in a log line: a key, a request body. */
     forbid: (text: string) => (forbidden.push(text), text),
     assertClean: () => {
-      for (const line of logged) for (const t of used) expect(line).not.toContain(t.slice(4))
-      for (const line of logged) for (const t of forbidden) expect(line).not.toContain(t)
+      // Booleans with fixed messages: a failure must not print a token or a key (CI logs of this repository are public).
+      for (const line of logged) for (const t of used) expect(line.includes(t.slice(4)), 'a log line holds a part of a token').toBe(false)
+      for (const line of logged) for (const t of forbidden) expect(line.includes(t), 'a log line holds text that must never be logged').toBe(false)
     },
   }
 }

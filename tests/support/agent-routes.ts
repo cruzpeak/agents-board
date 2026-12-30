@@ -48,6 +48,8 @@ export function addressOf(folder: string): Segment[] | null {
 type Token = { kind: 'lit'; value: string } | { kind: 'rest' }
 const TARGET_PATTERNS = {
   v1: [{ kind: 'lit', value: 'api' }, { kind: 'lit', value: 'v1' }, { kind: 'rest' }],
+  // Exactly `/api/v1`, with nothing after it: a required catch-all (`[...path]`) does not match it, an optional one does.
+  'v1-bare': [{ kind: 'lit', value: 'api' }, { kind: 'lit', value: 'v1' }],
   mcp: [{ kind: 'lit', value: 'api' }, { kind: 'lit', value: 'mcp' }],
 } as const satisfies Record<string, Token[]>
 export type AgentTarget = keyof typeof TARGET_PATTERNS
@@ -123,9 +125,19 @@ export function targetIsServedByRoute(target: AgentTarget, entries: AppEntry[]):
     const a = e.address
     const lit = (s: Segment | undefined, value: string) => s?.kind === 'lit' && s.value === value
     if (target === 'mcp') return a.length === 2 && lit(a[0], 'api') && lit(a[1], 'mcp')
+    // Bare `/api/v1`: a literal route there, or an OPTIONAL catch-all (`[[...x]]`); a required `[...x]` does not match it.
+    if (target === 'v1-bare') return lit(a[0], 'api') && lit(a[1], 'v1') && (a.length === 2 || (a.length === 3 && a[2]!.kind === 'any'))
     return a.length === 3 && lit(a[0], 'api') && lit(a[1], 'v1') && (a[2]!.kind === 'many' || a[2]!.kind === 'any')
   })
 }
+
+/**
+ * The one file that is known to answer bare `/api/v1` and is not a route: the app's catch-all page, whose layout calls `requireUser()`
+ * (a signed-out visitor is redirected to /sign-in, a signed-in one sees the not-found page, never data; `e2e/agent-api.spec.ts`
+ * records it). It is named here, as the old `ALLOWED_FALLBACKS` named it, so that any other file that can match bare `/api/v1`
+ * fails. It is allowed only for that address: every other agent address it could match must be served by its own route.
+ */
+export const NAMED_BARE_V1_FALLBACKS: readonly string[] = ['app/(app)/[...rest]/page.tsx']
 
 /**
  * The files that can serve an agent address and are not a route, and are NOT allowed. A non-route file there (a page, a layout)
@@ -133,13 +145,15 @@ export function targetIsServedByRoute(target: AgentTarget, entries: AppEntry[]):
  * address is `[x]`, `[...x]` or `[[...x]]`) and every agent address it could match is served by a more specific route
  * (`targetIsServedByRoute`). A page with a literal address (`app/api/mcp/page.tsx`) is never allowed: it would collide with the route.
  */
-export function unshadowedOnAgentAddress(entries: AppEntry[]): AppEntry[] {
+export function unshadowedOnAgentAddress(entries: AppEntry[], named: readonly string[] = []): AppEntry[] {
   return entries.filter((e) => {
     if (isRouteFile(e.fileName)) return false
     const targets = agentTargetsOf(e.address)
     if (targets.length === 0) return false
     const wildcard = e.address.some((s) => s.kind !== 'lit')
-    return !(wildcard && targets.every((t) => targetIsServedByRoute(t, entries)))
+    // A named file may leave bare `/api/v1` to its own sign-in check; everything else it could match must be served by a route.
+    const owed = named.includes(e.file) ? targets.filter((t) => t !== 'v1-bare') : targets
+    return !(wildcard && owed.every((t) => targetIsServedByRoute(t, entries)))
   })
 }
 

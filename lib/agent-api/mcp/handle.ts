@@ -7,11 +7,12 @@ import { declaredTooLarge, readJsonBody } from '../body'
 import { edgeResponse } from '../errors'
 import { describeHead } from '../frame'
 import { BODY_READ_MS } from '../limits'
+import { invalidResult } from './results'
 import { buildMcpServer, logProtocolError } from './server'
 
 // The MCP route's request, after `withAgent` has authenticated it (specs/features/agents.md, "The MCP server"). The order is fixed:
 //   1. authentication (`withAgent`, before this function): 401 or 503;
-//   2. `Origin`: any request that carries the header is a web page, and none is a caller of this endpoint: 403 (decision 63);
+//   2. `Origin`: any request that carries the header is a web page, and none is a caller of this endpoint: 403 (decision 62);
 //   3. the declared size (413), then the whole body, read here and not by the SDK: `application/json` (415), at most 64 KB (413),
 //      within 10 s (408), a strict UTF-8 JSON object (400, a batch included). These are the REST envelope: they happen before any
 //      MCP processing and are the same code REST uses;
@@ -38,7 +39,8 @@ async function modernServe(db: Db, agent: AgentContext, request: Request, parsed
 async function legacyServe(db: Db, agent: AgentContext, request: Request, parsedBody: unknown): Promise<Response> {
   const server = buildMcpServer(db, agent)
   const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })
-  transport.onerror = logProtocolError
+  // No `transport.onerror` of ours: `connect` chains the transport's errors to `server.onerror` (set in `buildMcpServer`), and
+  // setting both logged one error twice.
   await server.connect(transport)
   try {
     return await transport.handleRequest(request, { parsedBody })
@@ -48,6 +50,25 @@ async function legacyServe(db: Db, agent: AgentContext, request: Request, parsed
   }
 }
 
+const PROTO_KEYS = ['__proto__', 'constructor', 'prototype']
+
+/**
+ * A `tools/call` whose `arguments` has an own key `__proto__`, `constructor` or `prototype` is refused here, as the tool error
+ * `invalid` that a tool gives for an undeclared argument. The SDK would drop `__proto__` before a tool saw it, which is harmless
+ * (no tool takes a project or a user) but hides the attempt; refusing it says so. Every other mistake is the SDK's or the tool's.
+ */
+function refuseProtoKey(parsed: unknown): Response | null {
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null
+  const message = parsed as { id?: unknown; method?: unknown; params?: unknown }
+  if (message.method !== 'tools/call' || typeof message.params !== 'object' || message.params === null) return null
+  const args = (message.params as { arguments?: unknown }).arguments
+  if (typeof args !== 'object' || args === null || Array.isArray(args)) return null
+  if (!PROTO_KEYS.some((key) => Object.prototype.hasOwnProperty.call(args, key))) return null
+  if (typeof message.id !== 'string' && typeof message.id !== 'number') return null
+  const result = invalidResult({ query: 'Unknown argument.' })
+  return Response.json({ jsonrpc: '2.0', id: message.id, result }, { headers: { 'cache-control': 'no-store' } })
+}
+
 /** Steps 2 to 4 for an authenticated agent. */
 export async function handleMcp(db: Db, agent: AgentContext, request: Request): Promise<Response> {
   if (request.headers.has('origin')) return edgeResponse('forbidden-origin')
@@ -55,6 +76,8 @@ export async function handleMcp(db: Db, agent: AgentContext, request: Request): 
   if (tooLarge) return tooLarge
   const body = await readJsonBody(request, { deadlineMs: BODY_READ_MS })
   if (!body.ok) return body.response
+  const refused = refuseProtoKey(body.value)
+  if (refused) return refused
   try {
     return (await isLegacyRequest(request, body.value))
       ? await legacyServe(db, agent, request, body.value)

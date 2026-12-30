@@ -71,7 +71,8 @@ for (const [label, mode] of [['2026-07-28', { pin: '2026-07-28' as const }], ['a
       expect(s.status).toBe(200)
       expect(s.contentType ?? '').toContain('application/json')
     }
-    expect(JSON.stringify(seen)).not.toContain(agent.token)
+    // A boolean with a fixed message: a failure must not print the token (CI logs of this repository are public).
+    expect(JSON.stringify(seen).includes(agent.token), 'the token appears in what the client saw').toBe(false)
   })
 }
 

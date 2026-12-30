@@ -136,6 +136,35 @@ describe('the MCP read budget', () => {
   })
 })
 
+describe('the get_card bound (decision 61)', () => {
+  it('reads again with a smaller budget and sends both text blocks within 45,000 bytes when the card\'s own fields leave room', async () => {
+    await inRollback(async (tx) => {
+      const { w, token } = await setup(tx)
+      const made = await createCard(tx, O(w), w.slug, { title: 'Big card', type: 'feature' })
+      if (!made.ok) throw new Error('card')
+      const n = made.value.number
+      const version = async () => (await tx.select().from(schema.cards).where(and(eq(schema.cards.projectId, w.id), eq(schema.cards.number, n))))[0]!.version
+      // Four long texts that stay under the 24,576-byte core (so none is replaced by a count), 22,000 bytes together.
+      const text = (c: string) => c.repeat(5_500)
+      await editCard(tx, O(w), w.slug, n, await version(), { title: 'Big card', type: 'feature', priority: 'high', problem: text('p'), technicalApproach: text('t'), testPlan: text('e'), qaPlan: text('q'), releaseNotes: '', touchesUi: 'on' })
+      for (let i = 0; i < 6; i++) await addCriterion(tx, O(w), w.slug, n, await version(), { text: `${i}`.padEnd(1_900, 'c') })
+      for (let i = 0; i < 20; i++) await postComment(tx, O(w), w.slug, n, { body: `${i}`.padEnd(9_000, 'x') })
+
+      const out = await answer(await callTool(tx, token, 'get_card', { card: n }))
+      expect(out.isError).toBe(false)
+      const sent = out.blocks.reduce((sum, b) => sum + Buffer.byteLength(b), 0)
+      expect(sent, 'both text blocks of get_card').toBeLessThanOrEqual(45_000)
+      expect(out.data!.card.textsOmitted ?? false, 'the texts are still sent').toBe(false)
+      // The cut parts say there is more, with the same cursors as before.
+      expect(out.data!.thread.hasEarlier).toBe(true)
+      expect(out.data!.thread.entries.length).toBeGreaterThan(0)
+      // And the whole card is still readable in pieces: the cut thread through get_messages, the criteria through get_criteria.
+      const rest = await answer(await callTool(tx, token, 'get_criteria', { card: n }))
+      expect(rest.data!.criteria.length).toBeGreaterThanOrEqual(out.data!.card.criteria.length)
+    })
+  })
+})
+
 describe('scope: the token\'s project is the only project', () => {
   it('a card of the other project answers the bytes of a missing card, and a project argument is refused', async () => {
     await inRollback(async (tx) => {
@@ -250,12 +279,13 @@ describe('a database error', () => {
       const out = await answer(await callTool(db, token, 'list_cards', { stage: 'needle-argument-text' }))
       expect(out.isError).toBe(true)
       expect(out.error!.code).toBe('internal')
-      expect(JSON.stringify(out)).not.toContain(secret)
-      expect(JSON.stringify(out)).not.toContain(token)
+      // Booleans with fixed messages: a failure must not print the token (CI logs of this repository are public).
+      expect(JSON.stringify(out).includes(secret), 'the cause appears in the answer').toBe(false)
+      expect(JSON.stringify(out).includes(token), 'a token appears in the answer').toBe(false)
       for (const line of logs.logged) {
-        expect(line).not.toContain(secret)
-        expect(line).not.toContain(token)
-        expect(line).not.toMatch(/\b[0-9a-f]{64}\b/)
+        expect(line.includes(secret), 'the cause appears in a log line').toBe(false)
+        expect(line.includes(token), 'a token appears in a log line').toBe(false)
+        expect(/\b[0-9a-f]{64}\b/.test(line), 'a 64-digit hex value (a token hash) appears in a log line').toBe(false)
       }
       expect(logs.logged.some((l) => l.startsWith('agent mcp list_cards failed'))).toBe(true)
     })

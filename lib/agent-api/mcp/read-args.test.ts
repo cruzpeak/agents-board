@@ -81,7 +81,9 @@ describe('arguments nobody declared', () => {
     expect(fieldsOf(parseReadArguments({ slug: 's' }, CARDS))).toHaveProperty('query')
   })
 
-  it('refuses a __proto__ key that JSON.parse made an own property, without touching the prototype', () => {
+  // The SDK drops a `__proto__` key before a tool sees its arguments, so this is the parser's own defence only; `handleMcp` refuses the
+  // key (and `constructor`, `prototype`) before the SDK, and `handle.test.ts` tests that, on both legs.
+  it('refuses a __proto__ key that JSON.parse made an own property, without touching the prototype (the parser alone)', () => {
     const args = JSON.parse('{"card":1,"__proto__":{"slug":"other"}}') as Record<string, unknown>
     expect(fieldsOf(parseReadArguments(args, CARD))).toHaveProperty('query')
     expect(({} as Record<string, unknown>).slug).toBeUndefined()
