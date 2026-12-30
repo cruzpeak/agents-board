@@ -5,7 +5,8 @@ import { requireUser } from '@/lib/auth/dal'
 import { getDb } from '@/lib/db/client'
 import { describeDbError } from '@/lib/db/connection'
 import { withReadTimeout } from '@/lib/db/read-timeout'
-import { countInboxAll, inboxItemState, listInboxAll } from './data'
+import { STAMP_TIMEOUT_MS } from '@/lib/live/limits'
+import { countInboxAll, inboxItemState, inboxStamp, listInboxAll } from './data'
 import type { InboxPageCursor } from './inbox-cursor'
 import { COUNT_TIMEOUT_MS, INBOX_PAGE_DEFAULT, PAGE_TIMEOUT_MS } from './limits'
 
@@ -17,6 +18,12 @@ export const loadInboxPage = cache(async (before: InboxPageCursor | undefined) =
   const user = await requireUser()
   // A page read that runs over five seconds is cancelled and the page's error boundary answers, not a request that waits on.
   return withReadTimeout(getDb(), PAGE_TIMEOUT_MS, (db) => listInboxAll(db, user, { before, limit: INBOX_PAGE_DEFAULT }))
+})
+
+/** The stamp of the newest inbox page, for the page's render (read before the page's own data). Under the stamp bound. Never a cursor page. */
+export const loadInboxStamp = cache(async () => {
+  const user = await requireUser()
+  return withReadTimeout(getDb(), STAMP_TIMEOUT_MS, (db) => inboxStamp(db, user))
 })
 
 /** The header's count (cached per request, so the shell and a page share one read). */

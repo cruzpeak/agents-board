@@ -4,6 +4,7 @@ import { seedHistory } from './support/card-actions.ts'
 import { seedDecision, withdrawOpenDecisions } from './support/decisions.ts'
 import { closeItems, seedHolds, seedItem } from './support/inbox.ts'
 import { removeHandoffText } from './support/stage-change.ts'
+import { seedOwnerItems } from './support/live-pages.ts'
 import { E2E_ORIGIN } from './support/local-stack.ts'
 import { createPerson } from './support/non-owner.ts'
 import { runId, signInAsOwner, signInWith } from './support/session.ts'
@@ -1386,6 +1387,69 @@ for (const forced of [false, true]) {
     }
   })
 }
+
+// Task A9b: the line the board, the Decisions page and the inbox show about themselves ("Show new activity", the older-page line) is the
+// card page's `ao-live` line: muted ink, the one 2px focus ring on its button, no sideways scroll at 390, 768 and 1280.
+for (const mode of ['light', 'dark', 'forced'] as const) {
+  test(`on the board "Show new activity" is a muted line with a button that shows the one 2px focus ring, at 390, 768 and 1280 without sideways scroll (${mode})`, async ({ page }) => {
+    test.slow()
+    if (mode === 'forced') await page.emulateMedia({ forcedColors: 'active' })
+    else await page.emulateMedia({ colorScheme: mode })
+    await signedIn(page)
+    const slug = await newProject(page)
+    await seedCards(slug, [{ title: 'Live look', stage: 'backlog' }])
+    await page.goto(`/projects/${slug}/board`)
+    // Focus in the Move control's select makes the page busy, so the next change waits behind the button.
+    await page.locator('[data-card="1"] summary').click()
+    await page.locator('[data-card="1"]').getByLabel(/^Move to/).focus()
+    await seedCards(slug, [{ title: 'Arrived', stage: 'backlog' }])
+    const button = page.getByRole('button', { name: 'Show new activity' })
+    await expect(button).toBeVisible({ timeout: 25_000 })
+    const line = page.locator('p.ao-live').filter({ has: button })
+    const look = await line.evaluate((e) => {
+      const probe = document.createElement('span')
+      probe.style.color = 'var(--ink-muted)'
+      document.body.append(probe)
+      const muted = getComputedStyle(probe).color
+      probe.remove()
+      return { color: getComputedStyle(e).color, muted, fontSize: parseFloat(getComputedStyle(e).fontSize) }
+    })
+    if (mode !== 'forced') expect(look.color).toBe(look.muted)
+    expect(look.fontSize).toBeLessThanOrEqual(14)
+    await tabTo(page, button)
+    expect(await outline(button)).toEqual({ width: '2px', style: 'solid', offset: '2px' })
+    for (const width of [390, 768, 1280]) {
+      await page.setViewportSize({ width, height: 900 })
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `sideways scroll at ${width}`).toBeLessThanOrEqual(0)
+    }
+  })
+}
+
+test('the older inbox page says it does not update by itself in the muted line, with no sideways scroll at 390', async ({ page }) => {
+  await signedIn(page)
+  const slug = await newProject(page)
+  await seedCards(slug, [{ title: 'Older look', stage: 'refining' }])
+  const ids = await seedOwnerItems(slug, 1, 55)
+  try {
+    await page.setViewportSize({ width: 390, height: 900 })
+    await page.goto('/inbox')
+    await page.getByRole('link', { name: 'Show older items' }).click()
+    const line = page.locator('p.ao-live')
+    await expect(line).toHaveText('This page does not update by itself. Show the newest items to see new ones.')
+    const same = await line.evaluate((e) => {
+      const probe = document.createElement('span')
+      probe.style.color = 'var(--ink-muted)'
+      document.body.append(probe)
+      const muted = getComputedStyle(probe).color
+      probe.remove()
+      return getComputedStyle(e).color === muted
+    })
+    expect(same).toBe(true)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
+  } finally {
+    await closeItems(ids)
+  }
+})
 
 test("in forced colours the holds list keeps the warning callout's edge, and the page does not scroll sideways at 768px", async ({ page }) => {
   await page.emulateMedia({ forcedColors: 'active' })

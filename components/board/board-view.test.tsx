@@ -50,6 +50,13 @@ const render = (props: { stages?: BoardStage[]; canManage?: boolean; target?: Pa
   renderToStaticMarkup(createElement(BoardView, { slug: 'p', stages: props.stages ?? stages(), canManage: props.canManage ?? true, target: props.target ?? null }))
 
 describe('BoardView', () => {
+  it('with live null (the stamp could not be read) has no poller and says live updates stopped, in the poller\'s place', () => {
+    const html = renderToStaticMarkup(createElement(BoardView, { slug: 'p', stages: stages(), canManage: true, target: null, live: null }))
+    expect(html).toContain('<p class="ao-live ao-live-stopped">Live updates stopped. Reload the page to see changes.</p>')
+    expect(html).not.toContain('data-live-region')
+    expect(html).not.toContain('<noscript>')
+  })
+
   it('shows one column per stage in order, each with its name and its count', () => {
     const html = render({})
     const names = [...html.matchAll(/<h3[^>]*class="ao-column-title"[^>]*>([^<]*)</g)].map((m) => m[1])

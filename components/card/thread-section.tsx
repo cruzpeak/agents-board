@@ -10,6 +10,7 @@ import {
 } from '@/lib/threads/actions'
 import type { Addressees, ThreadEntry, ThreadPage } from '@/lib/threads/data'
 import { addresseeOptions, holdsText, threadUrl } from '@/lib/threads/thread-page'
+import { LiveUnavailable } from '@/components/live/live-unavailable'
 import { LiveStatus, LiveUpdates, ShowNewActivity } from './live-updates'
 import { StatusNote } from './status-note'
 import { AskDecisionForm, ThreadComposer } from './thread-forms'
@@ -39,7 +40,7 @@ type Props = {
   /** Changes after each success that leaves the page, so an answer given before it is not shown beside the new note. */
   resetKey?: string
   /** The stamp route, and the stamp and last entry this page was drawn from (read before the thread). */
-  live?: { url: string; stamp: string; lastEntry: number; reload: string }
+  live?: { url: string; stamp: string; lastEntry: number; forYou: string | null; reload: string } | null
 }
 
 /**
@@ -50,6 +51,8 @@ type Props = {
  * This Server Component binds every action to its card and entry, so no client component binds anything (AGENTS.md); the entry
  * numbers are bound here and never read from a form.
  */
+const NO_LIVE = { url: '', stamp: '', lastEntry: 0, forYou: null, reload: '' }
+
 export function ThreadSection({ slug, cardNumber, page, before: asked, canWrite = false, canRemove = false, canPick = false, hasApproverRole = false, viewerId = null, addressees = null, note = null, resetKey = '', live }: Props) {
   const { entries, hasEarlier, lastNumber, archived } = page
   // An address that names an entry beyond the card's last one shows the latest entries, so it is the latest page: no "Showing" line, no link back.
@@ -86,7 +89,7 @@ export function ThreadSection({ slug, cardNumber, page, before: asked, canWrite 
               : `${lastNumber} ${lastNumber === 1 ? 'entry' : 'entries'}`}
           </p>
         </div>
-        <LiveStatus />
+        {live === null ? <LiveUnavailable /> : <LiveStatus />}
         {hasEarlier && first ? (
           <p>
             <Link href={threadUrl(slug, cardNumber, first.number)} className="ao-link ao-link-target">
@@ -144,5 +147,12 @@ export function ThreadSection({ slug, cardNumber, page, before: asked, canWrite 
       </section>
     </AnswerScope>
   )
-  return live ? <LiveUpdates {...live}>{section}</LiveUpdates> : section
+  // `live` is null when the stamp could not be read (no poller). The wrapper stays in the tree then, switched off, so a poller that
+  // comes and goes between two redraws does not remount the section (typed text, open disclosures and focus survive).
+  if (live === undefined) return section
+  return (
+    <LiveUpdates {...(live ?? NO_LIVE)} enabled={live !== null}>
+      {section}
+    </LiveUpdates>
+  )
 }

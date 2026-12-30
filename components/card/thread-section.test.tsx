@@ -1,8 +1,11 @@
+import type { ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { ThreadEntry, ThreadPage } from '@/lib/threads/data'
 import { PostedSentence } from './thread-forms'
 import { ThreadSection } from './thread-section'
+
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: () => {} }) }))
 
 const at = new Date('2026-11-30T14:05:00Z')
 const ana = { id: 'u1', displayName: 'Ana', handle: 'ana', kind: 'human' as const }
@@ -64,6 +67,22 @@ const page = (entries: ThreadEntry[], over: Partial<ThreadPage> = {}): ThreadPag
 const render = (p: ThreadPage, before: number | null = null) => renderToStaticMarkup(<ThreadSection slug="p" cardNumber={3} page={p} before={before} />)
 
 describe('the thread section', () => {
+  it('with live null (the stamp could not be read) has no poller and says live updates stopped, in the poller\'s place', () => {
+    const html = renderToStaticMarkup(<ThreadSection slug="p" cardNumber={3} page={page([event(1, 'blocked', { body: 'Waiting' })])} before={null} live={null} />)
+    expect(html).toContain('<p class="ao-live ao-live-stopped">Live updates stopped. Reload the page to see changes.</p>')
+    expect(html).not.toContain('data-live-region')
+    expect(html).not.toContain('<noscript>')
+  })
+
+  it('keeps the same element at the top of its tree whether the poller is there or not, so a redraw that loses it does not remount the section', () => {
+    const props = { slug: 'p', cardNumber: 3, page: page([event(1, 'blocked', { body: 'Waiting' })]), before: null }
+    const withPoller = ThreadSection({ ...props, live: { url: '/api/web/cards/p/3/stamp', stamp: 's', lastEntry: 1, forYou: '0.0', reload: '/projects/p/cards/3' } }) as ReactElement<{ children: ReactElement }>
+    const without = ThreadSection({ ...props, live: null }) as ReactElement<{ children: ReactElement }>
+    expect(without.type).toBe(withPoller.type)
+    expect(without.key).toBe(withPoller.key)
+    expect(without.props.children.type).toBe(withPoller.props.children.type)
+  })
+
   it('is the Thread region with an h4 and an id per entry, oldest first', () => {
     const html = render(page([handoff(1, { kind: 'create', fromStage: null, fromRole: null }), handoff(2), event(3, 'blocked', { body: 'Waiting' })]))
     expect(html).toContain('<section id="thread" class="ao-surface ao-threadsheet" aria-labelledby="thread-heading">')

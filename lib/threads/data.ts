@@ -1,4 +1,5 @@
 import 'server-only'
+import { createHash } from 'node:crypto'
 import { and, asc, desc, eq, gt, inArray, isNull, lt, sql, type SQL } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import { writeAudit } from '@/lib/audit'
@@ -6,6 +7,7 @@ import { insertEntry } from '@/lib/cards/entries'
 import { openProject, visibleProject } from '@/lib/cards/data'
 import { parseNumber } from '@/lib/cards/input'
 import { openBlockingOf } from '@/lib/cards/open-items'
+import { OPEN_ITEM_KINDS } from '@/lib/cards/workflow'
 import { canApproveCards } from '@/lib/cards/rights'
 import {
   cardDecisionOptions,
@@ -1148,11 +1150,34 @@ export async function openHolds(
 }
 
 /**
+ * The people part of a stamp (task A9b, decision 54): one `md5` over the ids and `updated_at` times of what the pages show about the
+ * people and the shape of a project: each member (`project_members` and `users`: a disable, an enable or a rename moves the user's
+ * `updated_at`), each role given to a member (`project_member_roles` has no `updated_at`: a role is given or taken by insert and
+ * delete, so its ids are hashed), each role (rename, archive) and each stage (rename, archive, acting role, WIP limit). Only ids and
+ * times enter the hash: never a name, a handle, a key or a text. Tens of rows in a project. `projectId` is a column of the query
+ * the fragment is used in, so it reads the project of each row.
+ */
+function peoplePart(projectId: SQL): SQL {
+  return sql`(select md5(concat_ws('|',
+    (select coalesce(string_agg(m.id::text || ':' || extract(epoch from m.updated_at)::text || ':' || m.user_id::text || ':' || extract(epoch from pu.updated_at)::text, ',' order by m.id), '')
+      from public.project_members m join public.users pu on pu.id = m.user_id where m.project_id = ${projectId}),
+    (select coalesce(string_agg(mr.member_id::text || ':' || mr.role_id::text, ',' order by mr.member_id, mr.role_id), '')
+      from public.project_member_roles mr where mr.project_id = ${projectId}),
+    (select coalesce(string_agg(pr.id::text || ':' || extract(epoch from pr.updated_at)::text, ',' order by pr.id), '')
+      from public.project_roles pr where pr.project_id = ${projectId}),
+    (select coalesce(string_agg(ps.id::text || ':' || extract(epoch from ps.updated_at)::text, ',' order by ps.id), '')
+      from public.project_stages ps where ps.project_id = ${projectId})
+  )))`
+}
+
+/**
  * What the open card page compares to know whether it is out of date (specs/features/threads.md, "Live updates"): one query, readable by
  * whoever can see the project, an archived card included (its restore must show). `stamp` joins three numbers that only grow: the
  * card's `version` (every content, link, stage, block and archive change), `last_entry_number` (every new entry) and how many
- * entries are closed or have their text removed (every answer, withdrawal and removal; set once, never unset). It says nothing about
- * who wrote. An unknown card, a malformed slug or number, and an invisible or archived project all answer `not-found`.
+ * entries are closed or have their text removed (every answer, withdrawal and removal; set once, never unset), and the people part
+ * (a member disabled, enabled or renamed, roles given or taken, an agent added, a role or stage renamed or archived; decision 54).
+ * It says nothing about who wrote and holds no name. An unknown card, a malformed slug or number, and an invisible or archived
+ * project all answer `not-found`.
  */
 export async function cardStamp(
   db: Db,
@@ -1169,6 +1194,7 @@ export async function cardStamp(
       version: cards.version,
       lastEntry: cards.lastEntryNumber,
       settled: sql<number>`(select count(${cardEntries.closedAt}) + count(${cardEntries.removedAt}) from ${cardEntries} where ${cardEntries.cardId} = ${cards.id})::int`,
+      people: sql<string>`${peoplePart(sql`${cards.projectId}`)}`,
     })
     .from(cards)
     .innerJoin(projects, eq(cards.projectId, projects.id))
@@ -1176,7 +1202,44 @@ export async function cardStamp(
     .where(and(eq(projects.slug, slug), eq(cards.number, number), rule.where))
     .limit(1)
   if (!row) return NOT_FOUND
-  return { ok: true, value: { stamp: `${row.version}.${row.lastEntry}.${row.settled}`, lastEntry: row.lastEntry } }
+  return { ok: true, value: { stamp: `${row.version}.${row.lastEntry}.${row.settled}.${row.people}`, lastEntry: row.lastEntry } }
+}
+
+/**
+ * The board's stamp for project `slug` (task A9b): one md5 over the people part; over all the project's cards (archived included: an
+ * archive bumps the version) `count(*)`, `sum(version)` and `sum(last_entry_number)`; `projects.updated_at` (a rename shows in the
+ * project header); and the count of the project's open items (`closed_at is null and removed_at is null and (kind in OPEN_ITEM_KINDS
+ * or blocking)`, the predicate of `openSummaries`): a withdrawal, a pick or a removal of a question's text closes an item without
+ * writing an entry or bumping the card, and lowers this count; every new entry moves `sum(last_entry_number)`. Only ids, integers
+ * and times enter the hash. One statement behind `visibleTo`. Unknown, invisible or archived project, malformed slug, disabled or
+ * unknown actor: `not-found`. Cost: every card of the project (`cards_stage_position_idx`), every entry of the project filtered to
+ * the open ones (`card_entries_project_card_idx`), the people part.
+ */
+export async function projectStamp(db: Db, actor: Actor, rawSlug: string): Promise<{ ok: true; value: { stamp: string } } | { ok: false; reason: 'not-found' }> {
+  const slug = parseSlug(rawSlug)
+  if (!slug || !parseUuid(actor.id)) return NOT_FOUND
+  const rule = visibleTo(db, actor.id)
+  const kinds = sql.join(
+    OPEN_ITEM_KINDS.map((k) => sql`${k}`),
+    sql`, `,
+  )
+  // The subqueries below name the outer project as `${projects.id}`: Drizzle renders it qualified (`"projects"."id"`), and that is
+  // what keeps `c.project_id = ...` from binding to the subquery's own column. Do not shorten it to a bare column name.
+  const [row] = await db
+    .select({
+      stamp: sql<string>`md5(concat_ws('|',
+        ${peoplePart(sql`${projects.id}`)},
+        (select count(*)::text || ':' || coalesce(sum(c.version), 0)::text || ':' || coalesce(sum(c.last_entry_number), 0)::text from public.cards c where c.project_id = ${projects.id}),
+        extract(epoch from ${projects.updatedAt})::text,
+        (select count(*)::text from public.card_entries e where e.project_id = ${projects.id} and e.closed_at is null and e.removed_at is null and (e.kind in (${kinds}) or e.blocking))
+      ))`,
+    })
+    .from(projects)
+    .innerJoin(users, rule.join)
+    .where(and(eq(projects.slug, slug), rule.where))
+    .limit(1)
+  if (!row) return NOT_FOUND
+  return { ok: true, value: { stamp: row.stamp } }
 }
 
 // ---------------------------------------------------------------- the inbox of Decisions
@@ -1274,6 +1337,52 @@ export async function listOpenDecisions(db: Db, actor: Actor): Promise<{ items: 
       canPick: canApproveCards({ isOwner: r.isOwner, kind: r.kind, isApprover: approver.has(r.projectId) }),
     })),
   }
+}
+
+/** The stamp of an empty list, `md5('|')`: what a disabled or unknown actor gets (no statement needed for a malformed id). */
+const EMPTY_DECISIONS_STAMP = createHash('md5').update('|').digest('hex')
+
+/**
+ * The Decisions page's stamp for the actor (task A9b): one md5 over the rows `listOpenDecisions` would list (its predicate and
+ * order, at most INBOX_LIMIT + 1 rows): entry id, the card's version, the md5 of the project's name and the asker's
+ * `updated_at`; plus the projects (not archived) where the actor holds the enabled Approver role (the pick forms), by project id,
+ * role id and role `updated_at`. The project enters as the md5 of its name, not as `projects.updated_at`: a card created in the
+ * project moves that, and the page does not show it. The output carries no name, only the md5 of the whole input. Only ids,
+ * integers, times and that md5 enter the hash. A disabled or unknown actor gets the stamp of an empty list. One
+ * statement; `card_entries_open_decisions_idx` serves the rows.
+ */
+export async function decisionsStamp(db: Db, actor: Actor): Promise<{ stamp: string }> {
+  if (!parseUuid(actor.id)) return { stamp: EMPTY_DECISIONS_STAMP }
+  const rule = visibleTo(db, actor.id)
+  const asker = alias(users, 'asker')
+  const rows = db
+    .select({
+      x: sql<string>`${cardEntries.id}::text || ':' || ${cards.version}::text || ':' || md5(${projects.name}) || ':' || extract(epoch from ${asker.updatedAt})::text`.as('x'),
+    })
+    .from(cardEntries)
+    .innerJoin(cards, and(eq(cards.id, cardEntries.cardId), isNull(cards.archivedAt)))
+    .innerJoin(projects, eq(projects.id, cardEntries.projectId))
+    .innerJoin(users, rule.join)
+    .innerJoin(asker, eq(asker.id, cardEntries.authorUserId))
+    .where(and(eq(cardEntries.kind, 'decision'), isNull(cardEntries.closedAt), isNull(cardEntries.removedAt), rule.where))
+    .orderBy(asc(cardEntries.createdAt), asc(cardEntries.id))
+    .limit(INBOX_LIMIT + 1)
+    .as('rows')
+  const [row] = await db
+    .select({
+      stamp: sql<string>`md5(concat_ws('|',
+        coalesce(string_agg(${rows.x}, ',' order by ${rows.x}), ''),
+        (select coalesce(string_agg(pmr.project_id::text || ':' || r.id::text || ':' || extract(epoch from r.updated_at)::text, ',' order by pmr.project_id, r.id), '')
+          from public.project_member_roles pmr
+          join public.project_roles r on r.id = pmr.role_id
+          join public.project_members pm on pm.id = pmr.member_id
+          join public.users me on me.id = pm.user_id
+          join public.projects ap on ap.id = pmr.project_id and ap.archived_at is null
+          where pm.user_id = ${actor.id}::uuid and me.disabled_at is null and r.key = ${APPROVER_KEY} and r.archived_at is null)
+      ))`,
+    })
+    .from(rows)
+  return { stamp: row!.stamp }
 }
 
 /**

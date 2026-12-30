@@ -88,7 +88,21 @@ describe('the Decisions page', () => {
   it('has the empty state and no list when there is nothing open', () => {
     const html = render([])
     expect(html).toContain('<p class="ao-empty-box">No open Decisions.</p>')
-    expect(html).not.toContain('ao-decisions')
+    // The page's own container is `ao-decisions-page` (task A9b); the list class is what must be absent.
+    expect(html).not.toContain('class="ao-decisions"')
+  })
+
+  it('has the page container the poller looks inside, and no poller without `live`', () => {
+    const html = render([item()])
+    expect(html).toContain('class="ao-decisions-page ')
+    expect(html).not.toContain('data-live-region')
+  })
+
+  it('with live null (the stamp could not be read) has no poller and says live updates stopped, in the poller\'s place', () => {
+    const html = renderToStaticMarkup(<DecisionsView items={[item()]} hasMore={false} live={null} />)
+    expect(html).toContain('<p class="ao-live ao-live-stopped">Live updates stopped. Reload the page to see changes.</p>')
+    expect(html).not.toContain('data-live-region')
+    expect(html).not.toContain('<noscript>')
   })
 
   it('says it shows the oldest 200 only when there are more', () => {
