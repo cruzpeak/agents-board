@@ -21,6 +21,13 @@ import { createThrowawayDatabase, type Throwaway } from './throwaway'
 // the entry number: neither is a snapshot, so a card or an entry that exists, is not archived and stays so for the whole walk is
 // listed once and exactly once however the rest changes, one made during the walk is listed in its place at the end or not at all,
 // and one archived before the walk reaches it is not listed. Each scenario runs in 5 rounds.
+//
+// "Ahead" in the cards test is judged by commit time, never by where the walk was when the archive started: `archiveCard` takes the
+// project row lock, so it can queue behind the writers and commit well after it started, and a page that took its snapshot in between
+// correctly lists the card. A logical clock is stamped when a page starts (before the request), when it returns, and when an archive
+// returns (after its COMMIT). A card archived before the page that covers it began is "ahead" (must not be listed), one archived
+// while that page was in flight (its commit may fall in the page's interval) is "raced" (either outcome; counted), one whose archive
+// began after that page returned is "behind" (listed).
 
 type DrizzleDb = ReturnType<typeof drizzle<typeof schema>>
 
@@ -93,23 +100,34 @@ describe('GET /cards while the project changes', () => {
     const p = await project(600)
     const initial = Array.from({ length: 600 }, (_, i) => p.first + i)
     const listed: number[] = []
-    let progress = 0 // the number of the last card listed so far (read after each page)
+    let progress = 0 // the number of the last card listed so far (read after each page); only aims the archiver, never judges
+    let clock = 0 // a logical clock: every stamp below is taken from it, so stamps are comparable
+    const pages: { startedAt: number; returnedAt: number; lo: number; hi: number; cards: number[] }[] = []
+    const archivedAt = new Map<number, number>() // card number -> clock at which its archive returned ok (after the commit)
+    const archiveStartedAt = new Map<number, number>() // card number -> clock just before its archive was called (before the commit)
     let walking = true
     const created: number[] = []
     let createdDuring = 0
     let movedDuring = 0
     let threadDuring = 0
-    const archivedAhead = new Set<number>()
-    const archivedBehind = new Set<number>()
+    const aimedAhead = new Set<number>() // archived by the "ahead" aim of the archiver (judged afterwards, by commit time)
+    const aimedBehind = new Set<number>()
     const statuses: number[] = []
 
     const walk = (async () => {
       let after = ''
+      let lo = 0 // the last card of the page before: this page covers the cards above it
       for (let page = 0; page < 400; page += 1) {
+        const startedAt = ++clock // before the request, so the page's snapshot is taken after this stamp
         const r = await readCards(p, dbs[reader]!, `?limit=20${after}`)
+        const returnedAt = ++clock
         statuses.push(r.status)
         for (const c of r.body.cards) listed.push(c.number)
-        if (r.body.cards.length > 0) progress = r.body.cards[r.body.cards.length - 1]!.number
+        const numbers = r.body.cards.map((c) => c.number)
+        const last = numbers.length > 0 ? numbers[numbers.length - 1]! : lo
+        pages.push({ startedAt, returnedAt, lo, hi: r.body.next === null ? Infinity : last, cards: numbers })
+        lo = last
+        if (r.body.cards.length > 0) progress = last
         if (r.body.next === null) break
         after = `&after=${r.body.next}`
         await sleep(40)
@@ -143,10 +161,13 @@ describe('GET /cards while the project changes', () => {
         // Ahead: far enough past the page in flight (20 a page, and at most 60 gaps) that the walk cannot have read it already.
         if (ahead < 30) {
           const candidate = progress + 120 + ahead * 3
-          if (candidate <= initial[initial.length - 1]! && !archivedAhead.has(candidate)) {
+          if (candidate <= initial[initial.length - 1]! && !aimedAhead.has(candidate)) {
+            const startedAt = ++clock
             const done = await archiveCard(dbs[archiver]!, O(), p.slug, candidate)
             if (done.ok) {
-              archivedAhead.add(candidate)
+              archiveStartedAt.set(candidate, startedAt)
+              archivedAt.set(candidate, ++clock) // archiveCard resolves after COMMIT
+              aimedAhead.add(candidate)
               ahead += 1
             }
           }
@@ -155,9 +176,12 @@ describe('GET /cards while the project changes', () => {
         if (behind < 30 && progress > p.first + 20) {
           const candidate = p.first + behind * 2
           if (candidate <= progress - 20) {
+            const startedAt = ++clock
             const done = await archiveCard(dbs[archiver]!, O(), p.slug, candidate)
             if (done.ok) {
-              archivedBehind.add(candidate)
+              archiveStartedAt.set(candidate, startedAt)
+              archivedAt.set(candidate, ++clock)
+              aimedBehind.add(candidate)
               behind += 1
             }
           }
@@ -169,7 +193,7 @@ describe('GET /cards while the project changes', () => {
     const threading = (async () => {
       for (let i = 0; i < 40 && walking; i += 1) {
         const target = initial[(i * 53 + 7) % 600]!
-        if (archivedAhead.has(target) || archivedBehind.has(target)) continue
+        if (aimedAhead.has(target) || aimedBehind.has(target)) continue
         const asked = await askQuestion(dbs[thread]!, O(), p.slug, target, { body: `Question ${i}?`, toUserId: p.devId })
         if (asked.ok) {
           await postComment(dbs[thread]!, O(), p.slug, target, { body: `Comment ${i}` })
@@ -188,25 +212,44 @@ describe('GET /cards while the project changes', () => {
     expect(new Set(listed).size).toBe(listed.length)
     expect([...listed].sort((a, b) => a - b)).toEqual(listed)
     const everListed = new Set(listed)
-    // Every card that existed at the start, was never archived and only moved or got entries is listed.
+    // The promise, judged by commit time: no page that began after an archive returned lists that card.
+    for (const pg of pages) {
+      for (const c of pg.cards) {
+        const at = archivedAt.get(c)
+        if (at !== undefined) expect(pg.startedAt < at, `card ${c} was archived ahead of the walk and was listed (archive returned at ${at}, page began at ${pg.startedAt})`).toBe(true)
+      }
+    }
+    // Sort the archived cards by the page that covers each: ahead (archived before it began), raced (while it was in flight), behind (after it returned).
+    const strictAhead = new Set<number>()
+    const raced = new Set<number>()
+    const strictBehind = new Set<number>()
+    for (const [c, at] of archivedAt) {
+      const pg = pages.find((x) => x.lo < c && c <= x.hi)!
+      expect(pg, `no page covers archived card ${c}`).toBeDefined()
+      // The commit lies between the archive's start and its return (the return is stamped after the commit, maybe long after under load).
+      if (at < pg.startedAt) strictAhead.add(c)
+      else if (archiveStartedAt.get(c)! > pg.returnedAt) strictBehind.add(c)
+      else raced.add(c)
+    }
+    // Every card that existed at the start is listed, unless it was archived ahead of its page or while its page was in flight.
     for (const c of initial) {
-      if (archivedAhead.has(c)) continue
+      if (strictAhead.has(c) || raced.has(c)) continue
       expect(everListed.has(c), `card ${c} stayed and was skipped (round ${round})`).toBe(true)
     }
-    // Archived before the walk reached it: never listed.
-    for (const c of archivedAhead) expect(everListed.has(c), `card ${c} was archived ahead of the walk and was listed`).toBe(false)
-    // Archived after the walk listed it: listed once (it is in the walk above, and the walk had passed it).
-    for (const c of archivedBehind) expect(everListed.has(c), `card ${c} was listed and then archived`).toBe(true)
+    // Archived before the page that covers it began: never listed.
+    for (const c of strictAhead) expect(everListed.has(c), `card ${c} was archived ahead of the walk and was listed`).toBe(false)
+    // Archived after the page that covers it returned: listed (and listed once, above).
+    for (const c of strictBehind) expect(everListed.has(c), `card ${c} was listed and then archived`).toBe(true)
     // Cards made during the walk are listed in their place or not at all, and nothing is listed that was never made.
     const known = new Set([...initial, ...created])
     for (const c of everListed) expect(known.has(c)).toBe(true)
     // The writers ran DURING the walk (so the assertions above are not about a quiet project).
     expect(createdDuring, 'cards created during the walk').toBeGreaterThan(0)
     expect(movedDuring, 'cards moved during the walk').toBeGreaterThan(0)
-    expect(archivedAhead.size, 'cards archived ahead of the walk').toBeGreaterThan(0)
-    expect(archivedBehind.size, 'cards archived behind the walk').toBeGreaterThan(0)
+    expect(strictAhead.size, 'cards archived ahead of the walk').toBeGreaterThan(0)
+    expect(strictBehind.size, 'cards archived behind the walk').toBeGreaterThan(0)
     expect(threadDuring, 'entries written during the walk').toBeGreaterThan(0)
-    process.stdout.write(`cards race round ${round}: pages=${statuses.length} created=${createdDuring} moved=${movedDuring} archivedAhead=${archivedAhead.size} archivedBehind=${archivedBehind.size} threads=${threadDuring}\n`)
+    process.stdout.write(`cards race round ${round}: pages=${statuses.length} created=${createdDuring} moved=${movedDuring} archivedAhead=${strictAhead.size} raced=${raced.size} archivedBehind=${strictBehind.size} threads=${threadDuring}\n`)
   }, 120_000)
 })
 
