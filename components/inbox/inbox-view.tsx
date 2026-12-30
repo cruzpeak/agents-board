@@ -1,5 +1,7 @@
 import Link from 'next/link'
 import { StatusNote } from '@/components/card/status-note'
+import { LiveUnavailable } from '@/components/live/live-unavailable'
+import { PageLive } from '@/components/live/page-live'
 import { MemberMark } from '@/components/member-mark'
 import { formatWhen } from '@/lib/cards/card-page'
 import type { OwnerInboxItem } from '@/lib/notifications/data'
@@ -22,6 +24,8 @@ type Props = {
   note?: Segments | null
   /** The address's `dismissed` value, used only as a key so a new dismissal takes focus again (never as content). */
   noteKey?: string
+  /** What the poller needs on the newest page: the inbox stamp route, the stamp and header counts the page was drawn from (read before the page). Never given on an older page. */
+  live?: { url: string; stamp: string; forYou: string | null; reload: string } | null
 }
 
 /**
@@ -29,11 +33,19 @@ type Props = {
  * project, card and entry, so no client component binds anything (AGENTS.md). Titles, names and project names are plain text, never
  * HTML; no message text is shown (the heading links to the entry, where the Markdown renderer shows it).
  */
-export function InboxView({ items, openCount, openCountCapped, olderHref, older, note = null, noteKey = '' }: Props) {
+export function InboxView({ items, openCount, openCountCapped, olderHref, older, note = null, noteKey = '', live }: Props) {
   const countLine = inboxCountLine({ count: openCount, capped: openCountCapped })
   return (
     <PageNotes resetKey={noteKey}>
     <div className="ao-inbox-page flex flex-col gap-4">
+      {/* Only the newest page refreshes itself (decision 53): an older page is a fixed place in a list that moves, and says so. */}
+      {older ? (
+        <p className="ao-live">This page does not update by itself. Show the newest items to see new ones.</p>
+      ) : live ? (
+        <PageLive {...live} root=".ao-inbox-page" items="li.ao-inbox-item" heading=".ao-inbox-page h1" disclosures />
+      ) : live === null ? (
+        <LiveUnavailable />
+      ) : null}
       <header className="flex flex-col gap-1">
         <h1 className="text-2xl font-semibold tracking-tight">Inbox</h1>
         <p className="text-ink-muted">

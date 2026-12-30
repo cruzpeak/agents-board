@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 // The route handler is imported for real; only the loader (which checks the user) and the database handle are replaced. What is
 // under test: the answers, `no-store` on each, and that the redirect of `requireUser` is let through, not turned into a 503.
 const loadCardStamp = vi.hoisted(() => vi.fn())
-vi.mock('@/lib/threads/loaders', () => ({ loadCardStamp }))
+vi.mock('@/lib/live/loaders', () => ({ loadCardLive: loadCardStamp }))
 vi.mock('@/lib/env', () => ({ peekDatabaseUrl: () => undefined }))
 vi.mock('next/navigation', () => ({
   unstable_rethrow: (error: unknown) => {
@@ -23,11 +23,11 @@ beforeEach(() => {
 describe('the stamp route', () => {
   it('is dynamic, and answers 200 no-store with the stamp', async () => {
     expect(route.dynamic).toBe('force-dynamic')
-    loadCardStamp.mockResolvedValue({ ok: true, value: { stamp: '3.5.1', lastEntry: 5 } })
+    loadCardStamp.mockResolvedValue({ ok: true, value: { stamp: '3.5.1', lastEntry: 5, forYou: '2.1' } })
     const response = await call()
     expect(response.status).toBe(200)
     expect(response.headers.get('Cache-Control')).toBe('no-store')
-    expect(await response.json()).toEqual({ stamp: '3.5.1', lastEntry: 5 })
+    expect(await response.json()).toEqual({ stamp: '3.5.1', lastEntry: 5, forYou: '2.1' })
     expect(loadCardStamp).toHaveBeenCalledWith('p', '1')
   })
 

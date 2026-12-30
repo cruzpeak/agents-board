@@ -1,5 +1,7 @@
 import { Button } from '@ui-sdk/react/button'
 import Link from 'next/link'
+import { LiveUnavailable } from '@/components/live/live-unavailable'
+import { PageLive } from '@/components/live/page-live'
 import { moveCardAction } from '@/lib/cards/actions'
 import { limitState, PRIORITY_LABELS, showsReadiness, TYPE_LABELS, type BoardTarget } from '@/lib/cards/board'
 import type { BoardCard, BoardStage } from '@/lib/cards/data'
@@ -21,7 +23,12 @@ type Props = {
   target: BoardTarget | null
   /** A card a move was refused for because it is no longer on the board. */
   gone?: number | null
+  /** What the poller needs: the project's stamp route, the stamp and header counts the page was drawn from (read before the board's data). */
+  live?: LiveProps | null
 }
+
+/** `forYou` is null when the header counts could not be read while the page rendered; the poller then adopts the first answer's. */
+type LiveProps = { url: string; stamp: string; forYou: string | null; reload: string }
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 
@@ -94,10 +101,11 @@ function CardView({ slug, card, stage, stages, canManage, isTarget, epoch }: {
   )
 }
 
-export function BoardView({ slug, stages, canManage, target, gone = null }: Props) {
+export function BoardView({ slug, stages, canManage, target, gone = null, live }: Props) {
   const total = stages.reduce((sum, s) => sum + s.cards.length, 0)
   return (
     <div className="ao-board-page flex min-w-0 flex-col gap-4">
+      {live ? <PageLive {...live} root=".ao-board-page" items="li.ao-card" heading="#board-heading" /> : live === null ? <LiveUnavailable /> : null}
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <div className="min-w-0">
           <h2 id="board-heading" className="text-lg font-semibold tracking-tight">

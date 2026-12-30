@@ -25,6 +25,9 @@ vi.mock('./data', async (importOriginal) => {
 const requireUser = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/auth/dal', () => ({ requireUser }))
 vi.mock('@/lib/db/client', () => ({ getDb: () => ({ handle: 'db' }) }))
+// The timeout wrapper only opens a transaction around the read: here it hands the read the handle it was given, and records the bound.
+const readTimeout = vi.hoisted(() => vi.fn(async (db: unknown, _ms: number, run: (db: unknown) => Promise<unknown>) => run(db)))
+vi.mock('@/lib/db/read-timeout', () => ({ withReadTimeout: readTimeout }))
 // The actions rethrow a redirect (what `requireUser` does when nobody is signed in) and never turn it into a form message.
 vi.mock('next/navigation', () => ({
   notFound: () => {
@@ -46,7 +49,7 @@ const modules = {
   actions: await import('./actions'),
 }
 
-const NO_PARAMETERS = ['loaders.loadOpenDecisions', 'loaders.loadDecisionCount', 'loaders.loadDecisionCountOrZero']
+const NO_PARAMETERS = ['loaders.loadOpenDecisions', 'loaders.loadDecisionCount', 'loaders.loadDecisionCountOrZero', 'loaders.loadDecisionsStamp']
 
 type Entry = { name: string; run: () => Promise<unknown> }
 const entries: Entry[] = Object.entries(modules).flatMap(([file, mod]) =>
@@ -82,6 +85,23 @@ describe('the entry points', () => {
     expect(names).toContain('loaders.loadThreadPage')
     expect(names).toEqual(expect.arrayContaining(['loaders.loadAddressees', 'loaders.loadThreadEntry', 'loaders.loadOpenDecisions', 'loaders.loadDecisionCount', 'commands.submitComment', 'commands.submitQuestion', 'commands.submitAnswer', 'commands.submitWithdraw', 'commands.submitRemoveText', 'commands.submitDecision', 'commands.submitPick', 'commands.submitWithdrawDecision']))
     expect(names).toEqual(expect.arrayContaining(['actions.postToThreadAction', 'actions.answerQuestionAction', 'actions.withdrawQuestionAction', 'actions.removeEntryTextAction', 'actions.askDecisionAction', 'actions.pickOptionAction', 'actions.withdrawDecisionAction', 'actions.pickFromInboxAction']))
+  })
+})
+
+describe('the bounds of the reads (task A9b)', () => {
+  it("the Decisions count and every stamp loader run inside the timeout wrapper with the 2 s bound", async () => {
+    requireUser.mockResolvedValue(me)
+    for (const run of [
+      () => modules.loaders.loadDecisionCount(),
+      () => modules.loaders.loadCardStamp('p', 1),
+      () => modules.loaders.loadProjectStamp('p'),
+      () => modules.loaders.loadDecisionsStamp(),
+    ]) {
+      readTimeout.mockClear()
+      await run()
+      expect(readTimeout).toHaveBeenCalledTimes(1)
+      expect(readTimeout.mock.calls[0]![1]).toBe(2000)
+    }
   })
 })
 
