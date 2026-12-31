@@ -2,12 +2,12 @@ import { and, eq, sql as dsql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/postgres-js'
 import { format } from 'node:util'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { authenticateToken, authenticateWith, describeAuthFailure, type AuthDb } from '@/lib/agent-auth/authenticate'
+import { authenticateToken, authenticateWith, describeAuthFailure, touchLastUsed, type AuthDb } from '@/lib/agent-auth/authenticate'
 import { handleMe } from '@/lib/agent-auth/me'
 import { unauthorizedResponse, unavailableResponse } from '@/lib/agent-auth/responses'
 import { generateToken, hashToken } from '@/lib/agent-auth/token'
 import * as schema from '@/lib/db/schema'
-import { createAgentToken } from '@/lib/agent-tokens/data'
+import { createAgentToken, revokeAgentToken } from '@/lib/agent-tokens/data'
 import { addExistingUser, disableUser, enableUser } from '@/lib/members/data'
 import { createProject } from '@/lib/projects/data'
 import { addBot, board, mint } from './agent-tokens-support'
@@ -98,6 +98,47 @@ describe('authenticateToken: a valid token', () => {
       // Not audited.
       const audits = await tx.execute<{ n: number }>(dsql`select count(*)::int as n from public.audit_log where action like 'token.%' and created_at >= now() and project_id = ${b.id}`)
       expect(audits[0]!.n).toBe(1) // only token.create
+    })
+  })
+
+  it('touchLastUsed leaves a revoked token alone', async () => {
+    await inRollback(async (tx) => {
+      const b = await board(tx)
+      const bot = await addBot(tx, b)
+      const fresh = await mint(tx, b, bot.memberId)
+      const old = await mint(tx, b, bot.memberId)
+      await tx.execute(dsql`update public.agent_tokens set last_used_at = now() - interval '2 hours' where id = ${old.tokenId}`)
+      const lastOf = async (id: string) => (await tx.select().from(schema.agentTokens).where(eq(schema.agentTokens.id, id)))[0]!.lastUsedAt
+      const oldBefore = await lastOf(old.tokenId)
+      for (const t of [fresh, old]) {
+        const r = await revokeAgentToken(tx, { id: b.owner }, b.slug, t.tokenId)
+        expect(r.ok && r.value.changed, 'the token is revoked').toBe(true)
+      }
+
+      await touchLastUsed(tx, fresh.tokenId)
+      await touchLastUsed(tx, old.tokenId)
+
+      expect((await lastOf(fresh.tokenId)) === null, 'a revoked token that was never used stays unused').toBe(true)
+      expect((await lastOf(old.tokenId))?.getTime() === oldBefore?.getTime(), 'a revoked token keeps its old time').toBe(true)
+    })
+  })
+
+  it('touchLastUsed moves an unrevoked token\'s time at most once a minute', async () => {
+    await inRollback(async (tx) => {
+      const b = await board(tx)
+      const bot = await addBot(tx, b)
+      const t = await mint(tx, b, bot.memberId)
+      const lastOf = async () => (await tx.select().from(schema.agentTokens).where(eq(schema.agentTokens.id, t.tokenId)))[0]!.lastUsedAt
+
+      await touchLastUsed(tx, t.tokenId)
+      const first = await lastOf()
+      expect(first !== null, 'the first touch sets the time').toBe(true)
+      await touchLastUsed(tx, t.tokenId)
+      expect((await lastOf())?.getTime() === first?.getTime(), 'a second touch within a minute changes nothing').toBe(true)
+      await tx.execute(dsql`update public.agent_tokens set last_used_at = now() - interval '2 minutes' where id = ${t.tokenId}`)
+      const old = await lastOf()
+      await touchLastUsed(tx, t.tokenId)
+      expect((await lastOf())!.getTime() > old!.getTime(), 'a touch after a minute moves the time').toBe(true)
     })
   })
 

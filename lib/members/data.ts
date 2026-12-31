@@ -3,6 +3,7 @@ import { and, asc, eq, inArray, isNull, notExists, sql } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import { revokeTokensOfUser } from '@/lib/agent-tokens/revoke-all'
 import { writeAudit } from '@/lib/audit'
+import { isDbTimeout } from '@/lib/db/timeout'
 import type { Db, Tx } from '@/lib/db/types'
 import { projectMemberRoles, projectMembers, projectRoles, projects, users } from '@/lib/db/schema'
 import { activeActor, dbFailure, visibleTo, type Actor } from '@/lib/projects/data'
@@ -19,6 +20,7 @@ import {
   parseSlug,
   type FieldErrors,
 } from './input'
+import { MEMBER_LOCK_TIMEOUT_MS } from './limits'
 
 // Pure data functions, same conventions as lib/projects/data.ts: they take the database
 // handle and the acting user, never read the session, and enforce the rules themselves.
@@ -66,6 +68,8 @@ export type Refusal =
   | { ok: false; reason: 'not-an-agent' }
   /** The change would leave these projects (slugs) without an enabled approver. */
   | { ok: false; reason: 'last-approver'; projects: string[] }
+  /** A disable or enable gave up waiting for a lock (an agent write in flight). Nothing was changed. */
+  | { ok: false; reason: 'busy' }
   | { ok: false; reason: 'invalid'; fields: FieldErrors }
 export type Result<T> = { ok: true; value: T } | Refusal
 export type ReadResult<T> = { ok: true; value: T } | { ok: false; reason: 'not-found' }
@@ -507,7 +511,7 @@ export async function disableUser(db: Db, actor: Actor, rawUserId: string): Prom
   const userId = parseId(rawUserId)
   if (!userId) return NOT_FOUND
 
-  return db.transaction(async (tx): Promise<Result<{ changed: boolean }>> => {
+  return inBoundedTransaction(db, async (tx): Promise<Result<{ changed: boolean }>> => {
     const again = await activeActor(tx, actor.id)
     if (!again?.isOwner) return FORBIDDEN
     const target = await lockAgent(tx, userId)
@@ -576,7 +580,7 @@ export async function enableUser(db: Db, actor: Actor, rawUserId: string): Promi
   const userId = parseId(rawUserId)
   if (!userId) return NOT_FOUND
 
-  return db.transaction(async (tx): Promise<Result<{ changed: boolean }>> => {
+  return inBoundedTransaction(db, async (tx): Promise<Result<{ changed: boolean }>> => {
     const again = await activeActor(tx, actor.id)
     if (!again?.isOwner) return FORBIDDEN
     const target = await lockAgent(tx, userId)
@@ -595,6 +599,23 @@ export async function enableUser(db: Db, actor: Actor, rawUserId: string): Promi
     })
     return { ok: true, value: { changed: true } }
   })
+}
+
+/**
+ * The transaction of `disableUser` and `enableUser`: no lock wait inside it lasts longer than `MEMBER_LOCK_TIMEOUT_MS`. A wait that
+ * runs out (a write of the agent still holds its user row) has rolled the whole transaction back, so nothing was changed and
+ * nothing is audited; it is answered as the refusal `busy`, not thrown. Any other error is rethrown.
+ */
+async function inBoundedTransaction<T>(db: Db, fn: (tx: Tx) => Promise<Result<T>>): Promise<Result<T>> {
+  try {
+    return await db.transaction(async (tx) => {
+      await tx.execute(sql`select set_config('lock_timeout', ${`${MEMBER_LOCK_TIMEOUT_MS}ms`}, true)`)
+      return fn(tx)
+    })
+  } catch (error) {
+    if (isDbTimeout(error)) return { ok: false, reason: 'busy' }
+    throw error
+  }
 }
 
 /** Locks the user row; `not-found` when missing, `not-an-agent` for a person (the owner included). */

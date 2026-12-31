@@ -14,8 +14,10 @@ const TTL = sql.raw(`interval '${KEY_TTL_HOURS} hours'`)
 /**
  * The re-check of the authentication, inside the write transaction, as THREE statements in this order (each a fresh statement
  * after the previous lock, so READ COMMITTED sees what committed while it waited):
- *   1. the agent's user row `for share` (a disable takes this row `for no key update`, and only locks the projects where the
- *      agent is an approver, so the project lock alone would not order a disable before a write);
+ *   1. the agent's user row `for no key update`, the mode a disable takes (a disable only locks the projects where the agent is an
+ *      approver, so the project lock alone would not order a disable before a write). The SAME mode on purpose: requests for
+ *      conflicting row locks queue in order, so a write that starts after a queued disable waits behind it and is then refused.
+ *      With `for share` a new write passed a queued disable and could hold it off for as long as writes overlapped;
  *   2. the project row `for no key update` (the lock every card and thread write takes first; an archive updates this row);
  *   3. the token row `for share of` it (a revocation takes the project, then this row `for no key update`).
  * The order is the members lock order (user, then project) with the token last. False when any row is gone: revoked, expired,
@@ -26,7 +28,7 @@ export async function lockForWrite(tx: Tx, agent: AgentContext): Promise<boolean
     .select({ id: users.id })
     .from(users)
     .where(and(eq(users.id, agent.actor.id), eq(users.kind, 'agent'), isNull(users.disabledAt)))
-    .for('share')
+    .for('no key update')
   if (user.length === 0) return false
 
   const project = await tx
