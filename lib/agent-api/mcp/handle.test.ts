@@ -188,7 +188,10 @@ describe('the 2026-07-28 revision', () => {
     expect(body.result.resultType).toBe('complete')
     for (const tool of body.result.tools) {
       if (READS.includes(tool.name)) expect(tool.annotations, tool.name).toEqual({ readOnlyHint: true, openWorldHint: false })
-      else expect(tool.annotations, tool.name).toEqual({ readOnlyHint: false, destructiveHint: tool.name === 'remove_criterion', idempotentHint: true, openWorldHint: false })
+      else {
+        const onlyAdds = ['create_card', 'post_message', 'ask', 'ask_decision'].includes(tool.name)
+        expect(tool.annotations, tool.name).toEqual({ readOnlyHint: false, destructiveHint: !onlyAdds, idempotentHint: true, openWorldHint: false })
+      }
     }
     expect(transactions).toBe(0)
   })

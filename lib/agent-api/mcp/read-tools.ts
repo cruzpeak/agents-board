@@ -24,7 +24,8 @@ export type Json = Record<string, unknown>
 
 /**
  * The annotations of a tool: hints only. A read changes nothing; a write changes the board (and nothing outside it), is safe to
- * retry with its key, and destroys something only when it removes (`remove_criterion`). Neither reaches outside the board.
+ * retry with its key, and is marked destructive unless it can only add (decision 63: the MCP meaning of `destructiveHint: false` is
+ * "only additive updates"). Neither reaches outside the board. The server grants nothing on a hint.
  */
 export type ToolAnnotations =
   | { readOnlyHint: true; openWorldHint: false }

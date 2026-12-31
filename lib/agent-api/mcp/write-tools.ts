@@ -76,8 +76,12 @@ type WriteToolSpec<B> = {
   parse: (raw: Record<string, unknown>) => Parsed<B>
   /** Runs the data function with the write transaction the frame made. */
   run: (tx: WriteTx, agent: AgentContext, numbers: Numbers, body: B) => Promise<WriteOutcome>
-  /** Only a removal destroys something. */
-  destructive?: boolean
+  /**
+   * `destructiveHint`, truthfully (MCP: `false` means only additive updates): true for every tool whose operation can, in any case,
+   * overwrite, remove, withdraw, clear, close or dismiss stored content or state, including through an option such as `confirmReturn`.
+   * Required, so a new tool must decide. A hint only: the server grants nothing on it.
+   */
+  destructive: boolean
 }
 
 const NUMBER_PROPERTY = (what: string) => ({ type: 'integer', minimum: 1, maximum: 2147483647, description: what }) as const
@@ -124,23 +128,25 @@ function writeTool<B>(spec: WriteToolSpec<B>): ToolDefinition {
     title,
     description,
     inputSchema: inputSchemaOf(spec.schema, spec.numbers),
-    annotations: { readOnlyHint: false, destructiveHint: spec.destructive === true, idempotentHint: true, openWorldHint: false } as const,
+    annotations: { readOnlyHint: false, destructiveHint: spec.destructive, idempotentHint: true, openWorldHint: false } as const,
     run: async (db: Db, agent: AgentContext, args: unknown): Promise<ToolResult> => {
-      const split = splitWriteArguments(args, spec.numbers)
-      if (!split.ok) return split.reason === 'invalid' ? invalidResult(split.fields) : refusalResult(spec.op, { ok: false, reason: split.miss })
-      const { card, criterion, entry, key, rest } = split.args
-      const write: WriteSpec<B> = {
-        op: spec.op,
-        via: 'mcp',
-        card,
-        criterion,
-        entry,
-        parse: spec.parse,
-        run: (tx, body) => spec.run(tx, agent, { card, criterion, entry }, body),
-      }
-      const prepared = prepareWrite(write, key, rest)
-      if (!prepared.ok) return invalidResult(prepared.fields)
+      // Everything is inside the `try`: a throw from the argument split or from `prepareWrite` is `toolFailure`'s (a fixed answer and a
+      // log line with names only), never the SDK's, which would echo the error's message to the caller.
       try {
+        const split = splitWriteArguments(args, spec.numbers)
+        if (!split.ok) return split.reason === 'invalid' ? invalidResult(split.fields) : refusalResult(spec.op, { ok: false, reason: split.miss })
+        const { card, criterion, entry, key, rest } = split.args
+        const write: WriteSpec<B> = {
+          op: spec.op,
+          via: 'mcp',
+          card,
+          criterion,
+          entry,
+          parse: spec.parse,
+          run: (tx, body) => spec.run(tx, agent, { card, criterion, entry }, body),
+        }
+        const prepared = prepareWrite(write, key, rest)
+        if (!prepared.ok) return invalidResult(prepared.fields)
         return writeResult(await executeWrite(db, agent, prepared.prepared))
       } catch (error) {
         return toolFailure(spec.name, error)
@@ -159,6 +165,7 @@ const entryOf = (n: Numbers) => n.entry!
 const dismiss = writeTool({
   name: 'dismiss',
   op: 'dismiss-notification',
+  destructive: true, // closes an inbox item
   numbers: [CARD_ARGUMENT, ENTRY_ARGUMENT],
   schema: BODY_SCHEMAS.empty,
   parse: parseEmptyBody,
@@ -168,6 +175,7 @@ const dismiss = writeTool({
 const createCard = writeTool({
   name: 'create_card',
   op: 'create-card',
+  destructive: false, // only adds a card
   numbers: [],
   schema: BODY_SCHEMAS.createCard,
   parse: parseCreateCardBody,
@@ -177,6 +185,7 @@ const createCard = writeTool({
 const postMessage = writeTool({
   name: 'post_message',
   op: 'post-comment',
+  destructive: false, // only adds an entry
   numbers: [CARD_ARGUMENT],
   schema: BODY_SCHEMAS.comment,
   parse: parseCommentBody,
@@ -186,6 +195,7 @@ const postMessage = writeTool({
 const updateCard = writeTool({
   name: 'update_card',
   op: 'edit-card',
+  destructive: true, // overwrites fields; confirmReturn removes an approval
   numbers: [CARD_ARGUMENT],
   schema: BODY_SCHEMAS.editCard,
   parse: parseEditCardBody,
@@ -195,6 +205,7 @@ const updateCard = writeTool({
 const setLinks = writeTool({
   name: 'set_links',
   op: 'set-links',
+  destructive: true, // replaces the four links; null clears one
   numbers: [CARD_ARGUMENT],
   schema: BODY_SCHEMAS.links,
   parse: parseLinksBody,
@@ -204,6 +215,7 @@ const setLinks = writeTool({
 const addCriterion = writeTool({
   name: 'add_criterion',
   op: 'add-criterion',
+  destructive: true, // adds, but confirmReturn removes an approval
   numbers: [CARD_ARGUMENT],
   schema: BODY_SCHEMAS.criterion,
   parse: parseCriterionBody,
@@ -213,6 +225,7 @@ const addCriterion = writeTool({
 const editCriterion = writeTool({
   name: 'edit_criterion',
   op: 'edit-criterion',
+  destructive: true, // overwrites the text; confirmReturn removes an approval
   numbers: [CARD_ARGUMENT, CRITERION_ARGUMENT],
   schema: BODY_SCHEMAS.criterion,
   parse: parseCriterionBody,
@@ -226,12 +239,13 @@ const removeCriterion = writeTool({
   schema: BODY_SCHEMAS.removeCriterion,
   parse: parseRemoveCriterionBody,
   run: (tx, agent, n, body) => removeCriterionOp(tx, agent, cardOf(n), criterionOf(n), body),
-  destructive: true,
+  destructive: true, // removes the criterion
 })
 
 const handoff = writeTool({
   name: 'handoff',
   op: 'move-card',
+  destructive: true, // moves the card out of its stage
   numbers: [CARD_ARGUMENT],
   schema: BODY_SCHEMAS.move,
   parse: parseMoveBody,
@@ -241,6 +255,7 @@ const handoff = writeTool({
 const block = writeTool({
   name: 'block',
   op: 'block-card',
+  destructive: true, // replaces the reason of a block already set
   numbers: [CARD_ARGUMENT],
   schema: BODY_SCHEMAS.block,
   parse: parseBlockBody,
@@ -250,6 +265,7 @@ const block = writeTool({
 const unblock = writeTool({
   name: 'unblock',
   op: 'unblock-card',
+  destructive: true, // clears the block
   numbers: [CARD_ARGUMENT],
   schema: BODY_SCHEMAS.empty,
   parse: parseEmptyBody,
@@ -259,6 +275,7 @@ const unblock = writeTool({
 const ask = writeTool({
   name: 'ask',
   op: 'ask-question',
+  destructive: false, // only adds a question
   numbers: [CARD_ARGUMENT],
   schema: BODY_SCHEMAS.question,
   parse: parseQuestionBody,
@@ -268,6 +285,7 @@ const ask = writeTool({
 const answer = writeTool({
   name: 'answer',
   op: 'answer-question',
+  destructive: true, // closes the question and lifts its hold
   numbers: [CARD_ARGUMENT, QUESTION_ARGUMENT],
   schema: BODY_SCHEMAS.comment,
   parse: parseAnswerBody,
@@ -277,6 +295,7 @@ const answer = writeTool({
 const withdrawQuestion = writeTool({
   name: 'withdraw_question',
   op: 'withdraw-question',
+  destructive: true, // withdraws the question and lifts its hold
   numbers: [CARD_ARGUMENT, QUESTION_ARGUMENT],
   schema: BODY_SCHEMAS.empty,
   parse: parseEmptyBody,
@@ -286,6 +305,7 @@ const withdrawQuestion = writeTool({
 const askDecision = writeTool({
   name: 'ask_decision',
   op: 'ask-decision',
+  destructive: false, // only adds a Decision
   numbers: [CARD_ARGUMENT],
   schema: BODY_SCHEMAS.decision,
   parse: parseDecisionBody,
@@ -295,6 +315,7 @@ const askDecision = writeTool({
 const withdrawDecision = writeTool({
   name: 'withdraw_decision',
   op: 'withdraw-decision',
+  destructive: true, // withdraws the Decision and lifts its hold
   numbers: [CARD_ARGUMENT, DECISION_ARGUMENT],
   schema: BODY_SCHEMAS.empty,
   parse: parseEmptyBody,

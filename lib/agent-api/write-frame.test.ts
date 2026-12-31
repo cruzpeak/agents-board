@@ -284,9 +284,10 @@ describe('the order of a write request', () => {
     expect(calls.recordCall).not.toHaveBeenCalled()
     expect(logged).toHaveLength(1)
     expect(logged[0]).toContain('agent api post-comment failed')
+    // Booleans with fixed messages: `token` is made at run time, and a failed `not.toContain` would print it into a public CI log.
     for (const s of [token, token.slice(4), KEY, text]) {
-      expect(body).not.toContain(s)
-      expect(logged[0]).not.toContain(s)
+      expect(body.includes(s), 'the answer holds the token, the key or the body text').toBe(false)
+      expect(logged[0]!.includes(s), 'the log line holds the token, the key or the body text').toBe(false)
     }
   })
 })
@@ -342,6 +343,17 @@ describe('the frame without HTTP: prepareWrite, executeWrite and resultResponse 
     calls.lockForWrite.mockResolvedValue(true)
     calls.findCall.mockResolvedValue({ status: 201, requestHash: 'other', response: {} } as never)
     expect(await executeWrite(db, context, prepared())).toMatchObject({ status: 422, edge: 'idempotency-key-reused' })
+  })
+
+  it('executeWrite counts the rate again inside the transaction: ok before it, over the limit under the lock is 429, and nothing runs or is recorded', async () => {
+    const run = vi.fn(async () => ({ status: 201, body: { entry: { number: 7 } }, cardNumber: 3, entryNumber: 7 }))
+    calls.rateWindow.mockResolvedValueOnce({ ok: true }).mockResolvedValueOnce({ ok: false, retryAfter: 9 } as never)
+    const r = await executeWrite(db, context, prepared({ body: 'hi' }, { run }))
+    expect(r).toMatchObject({ status: 429, edge: 'rate-limited', retryAfter: 9, replayed: false })
+    expect(calls.rateWindow).toHaveBeenCalledTimes(2)
+    expect(transaction).toHaveBeenCalledTimes(1)
+    expect(run, 'the data function ran past the rate limit').not.toHaveBeenCalled()
+    expect(calls.recordCall, 'a row was recorded past the rate limit').not.toHaveBeenCalled()
   })
 
   it('executeWrite retries a key race once and answers a timeout as unavailable, as REST does', async () => {

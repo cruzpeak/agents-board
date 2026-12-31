@@ -39,7 +39,8 @@ export async function edgeResult(code: Exclude<EdgeCode, 'rate-limited'>): Promi
 
 /**
  * A write's answer, from the one `WriteResult` the write frame gives REST and MCP alike: the body REST would send, as the one text
- * block (a write returns numbers, versions and flags, never a member's text, so there is no data sentence). A status of 400 or more
+ * block (a write returns numbers, versions and flags, and at most the handles, role keys and stage keys it names, no free text
+ * written by members, so there is no data sentence). A status of 400 or more
  * is a tool error with the REST envelope; `rate-limited` carries `retryAfter` (seconds) inside `error`, since a tool answer has no
  * `Retry-After` header; a replay (the stored answer of an earlier call with the same key) adds `"replayed": true` beside the body,
  * where REST has the `Idempotent-Replayed` header. Nothing else is added or dropped.
@@ -50,6 +51,7 @@ export function writeResult(result: Pick<WriteResult, 'status' | 'body' | 'repla
   if (failed && result.retryAfter !== undefined && typeof sent.error === 'object' && sent.error !== null) {
     sent = { ...sent, error: { ...(sent.error as Record<string, unknown>), retryAfter: result.retryAfter } }
   }
+  // `replayed` is a top-level key beside the body; no REST success body has a key of that name (one that did would be overwritten here).
   if (result.replayed) sent = { ...sent, replayed: true }
   return { ...(failed ? { isError: true as const } : {}), content: [{ type: 'text', text: JSON.stringify(sent) }] }
 }

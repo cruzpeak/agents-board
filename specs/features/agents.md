@@ -723,21 +723,28 @@ Task A10-1 built the route and the read tools; task A10-2 added the sixteen writ
 
 **The write tools (decision 63).** Each is the twin of one REST write and goes through the same write frame (`lib/agent-api/write-frame.ts`), through `prepareWrite` and `executeWrite`, which REST's `handleWrite` calls too: the rate pre-check, then one transaction with the re-check under the locks (a revoked or disabled agent, an archived project or a removed membership is the 401 of REST), the key table and request hash, the exact rate window, the data function, `writeAudit` in the same transaction, and the call-log row, now with `via: 'mcp'`. A write tool is made only by `writeTool` (`lib/agent-api/mcp/write-tools.ts`); `tests/agent-routes.test.ts` fails if a write tool is not (`isWriteTool`). There is no tool for what an agent may never do over REST (`tools.test.ts` pins the exact list of 23 and refuses any name for approving, sending back, picking, archiving, restoring, removing text, members, roles, projects, tokens or settings).
 
-| Tool | Arguments (all also need `idempotencyKey`) | REST twin | Operation (call log) |
-| --- | --- | --- | --- |
-| `dismiss` | `card`, `entry` (the notification's card and entry numbers) | `POST /inbox/{n}/{entry}/dismiss` | `dismiss-notification` |
-| `create_card` | the body of `POST /cards` (`title`, `type`, `priority`, the long texts, `touchesUi`, `securityRelevant`, …) | `POST /cards` | `create-card` |
-| `post_message` | `card`, `body`, `tags`, … as the comment body | `POST /cards/{n}/messages` | `post-comment` |
-| `update_card` | `card`, the card patch | `PATCH /cards/{n}` | `edit-card` |
-| `set_links` | `card`, the links | `PUT /cards/{n}/links` | `set-links` |
-| `add_criterion` | `card`, `text` | `POST /cards/{n}/criteria` | `add-criterion` |
-| `edit_criterion` | `card`, `criterion`, the patch | `PATCH /cards/{n}/criteria/{c}` | `edit-criterion` |
-| `remove_criterion` (the only one marked destructive) | `card`, `criterion` | `DELETE /cards/{n}/criteria/{c}` | `remove-criterion` |
-| `handoff` | `card`, the move body | `POST /cards/{n}/move` | `move-card` |
-| `block`, `unblock` | `card`, the block body, or none | `POST /cards/{n}/block`, `/unblock` | `block-card`, `unblock-card` |
-| `ask`, `answer` | `card`, the question body; `card` and `question` (the entry number) with the answer | `POST /cards/{n}/questions`, `/questions/{m}/answer` | `ask-question`, `answer-question` |
-| `withdraw_question` | `card`, `question` | `POST /cards/{n}/questions/{m}/withdraw` | `withdraw-question` |
-| `ask_decision`, `withdraw_decision` | `card`, the decision body; `card` and `decision` | `POST /cards/{n}/decisions`, `/decisions/{m}/withdraw` | `ask-decision`, `withdraw-decision` |
+Every tool also takes the required `idempotencyKey`, and takes nothing that is not listed. Under "Arguments", **required** arguments come first and the rest are optional; an optional text, number or flag has the default shown (the body schemas are `BODY_SCHEMAS` in `lib/agent-api/bodies.ts`).
+
+| Tool | Arguments | Destructive hint | REST twin | Operation (call log) |
+| --- | --- | --- | --- | --- |
+| `dismiss` | required `card`, `entry` (the notification's card and entry numbers); no body | true: closes an inbox item | `POST /inbox/{n}/{entry}/dismiss` | `dismiss-notification` |
+| `create_card` | required `title` (string), `type` (`feature`, `bug`, `chore` or `content`); optional `priority` (`high`, `medium`, `low` or null; default null), `problem`, `technicalApproach`, `testPlan`, `qaPlan`, `releaseNotes`, `designNotes` (strings; default `""`), `touchesUi`, `securityRelevant` (booleans; default false) | false: only adds a card | `POST /cards` | `create-card` |
+| `post_message` | required `card`, `body` (string; `@handle` and `@role-key` in it tag members); nothing else | false: only adds an entry | `POST /cards/{n}/messages` | `post-comment` |
+| `update_card` | required `card`, `baseVersion` (the version read, a whole number from 1) and at least one of the optional content fields `title`, `type`, `priority` (null clears it), `problem`, `technicalApproach`, `testPlan`, `qaPlan`, `releaseNotes`, `designNotes` (`""` clears), `touchesUi`, `securityRelevant`; optional `confirmReturn` (boolean; default false). Only the fields sent change | true: overwrites fields; `confirmReturn` removes an approval | `PATCH /cards/{n}` | `edit-card` |
+| `set_links` | required `card`, `baseVersion`, and all four of `branch`, `prUrl`, `stagingUrl`, `commitSha` (each a string or null; null clears it). The set is replaced whole | true: replaces the links; null clears one | `PUT /cards/{n}/links` | `set-links` |
+| `add_criterion` | required `card`, `baseVersion`, `text` (string); optional `confirmReturn` (default false) | true: adds, but `confirmReturn` removes an approval | `POST /cards/{n}/criteria` | `add-criterion` |
+| `edit_criterion` | required `card`, `criterion`, `baseVersion`, `text` (the whole new text, as for adding); optional `confirmReturn` (default false) | true: overwrites the text; `confirmReturn` removes an approval | `PATCH /cards/{n}/criteria/{c}` | `edit-criterion` |
+| `remove_criterion` | required `card`, `criterion`, `baseVersion`; optional `confirmReturn` (default false) | true: removes the criterion | `DELETE /cards/{n}/criteria/{c}` | `remove-criterion` |
+| `handoff` | required `card`, `from` (the key of the stage the card is in), `to` (the key of the stage to move to); optional `note`, `verified`, `notVerified`, `changesMade`, `nextStep` (each a string or null; default null) | true: moves the card out of its stage | `POST /cards/{n}/move` | `move-card` |
+| `block` | required `card`, `reason` (string); nothing else | true: replaces the reason of a block already set | `POST /cards/{n}/block` | `block-card` |
+| `unblock` | required `card`; no body | true: clears the block | `POST /cards/{n}/unblock` | `unblock-card` |
+| `ask` | required `card`, `body` (string), `to` (exactly one of `{"user": "<handle>"}` or `{"role": "<role key>"}`); optional `blocking` (boolean; default false) | false: only adds a question | `POST /cards/{n}/questions` | `ask-question` |
+| `answer` | required `card`, `question` (the entry number of the question), `body` (string); nothing else | true: closes the question and lifts its hold | `POST /cards/{n}/questions/{m}/answer` | `answer-question` |
+| `withdraw_question` | required `card`, `question`; no body | true: withdraws the question and lifts its hold | `POST /cards/{n}/questions/{m}/withdraw` | `withdraw-question` |
+| `ask_decision` | required `card`, `context` (string), `options` (2 to 4 objects `{"label", "tradeOff"}`, in order), `recommended` (the position, 1 to 4, of the recommended option); optional `blocking` (boolean; default false) | false: only adds a Decision | `POST /cards/{n}/decisions` | `ask-decision` |
+| `withdraw_decision` | required `card`, `decision` (the entry number of the Decision); no body | true: withdraws the Decision and lifts its hold | `POST /cards/{n}/decisions/{m}/withdraw` | `withdraw-decision` |
+
+**The destructive hint is truthful, and only a hint.** The MCP meaning of `destructiveHint: false` is "only additive updates", so it is `true` for every tool whose operation can, in any case, overwrite, remove, withdraw, clear, close or dismiss stored content or state (including through `confirmReturn`, which removes an approval), and `false` only where the tool can only add; each tool's reason is in the table (`write-tools.ts`, the required `destructive` of `writeTool`; `tools.test.ts` pins every value). The server grants nothing on a hint: rights, `confirmReturn` and every refusal are the REST API's.
 
 The exact arguments of each tool are the strict zod schema of its REST body (`BODY_SCHEMAS` in `bodies.ts`, turned into JSON Schema by `z.toJSONSchema`), plus its numbers and the key; `write-tools.test.ts` pins that every property and required field matches. `additionalProperties` is false: an argument the schema does not list, including a project, slug, user, actor or token, is `invalid`.
 

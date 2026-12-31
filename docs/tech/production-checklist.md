@@ -154,7 +154,7 @@ Run this after the release that carries the owner's inbox (task A9) and the page
 
 ## The MCP server (milestone 4)
 
-Run this after the release that carries the MCP server's read and write tools (tasks A10-1 and A10-2). The browser tests and the database tests prove the rules on a local stack; what only the real host shows is that `/api/mcp` is served, that Claude Code can connect with a token, and that a revoked token stops working at once. Steps 60 and 61 use a token you make yourself and a command you run in your own terminal; nobody else holds it. Use the checklist project and its checklist agent. Step 62 is left for the write tools (task A10-2), so that its number stays with them. Step 45, Sign out, stays the last step: these steps are run before it.
+Run this after the release that carries the MCP server's read and write tools (tasks A10-1 and A10-2). The browser tests and the database tests prove the rules on a local stack; what only the real host shows is that `/api/mcp` is served, that Claude Code can connect with a token, and that a revoked token stops working at once. Steps 60 and 61 use a token you make yourself and a command you run in your own terminal; nobody else holds it. Use the checklist project and its checklist agent. Step 62 tries a write tool. Step 45, Sign out, stays the last step: these steps are run before it.
 
 | # | Step | Expected |
 |---|---|---|

@@ -54,10 +54,13 @@ describe('the tool list (parts one and two)', () => {
     for (const name of names) expect(name).toMatch(/^[A-Za-z0-9_.-]{1,128}$/)
   })
 
-  it('marks every read tool read-only; every write tool not read-only, idempotent, closed to the world, and destructive only for remove_criterion', () => {
+  it('marks every read tool read-only; every write tool not read-only, idempotent, closed to the world, and destructive unless it can only add', () => {
+    // MCP: `destructiveHint: false` means "only additive updates". These four only add (a card, a comment, a question, a Decision);
+    // every other write can overwrite, remove, withdraw, clear, close or dismiss something, or remove an approval (confirmReturn).
+    const ONLY_ADDS = ['create_card', 'post_message', 'ask', 'ask_decision']
     for (const tool of listedTools()) {
       if (READ_NAMES.includes(tool.name)) expect(tool.annotations, tool.name).toEqual({ readOnlyHint: true, openWorldHint: false })
-      else expect(tool.annotations, tool.name).toEqual({ readOnlyHint: false, destructiveHint: tool.name === 'remove_criterion', idempotentHint: true, openWorldHint: false })
+      else expect(tool.annotations, tool.name).toEqual({ readOnlyHint: false, destructiveHint: !ONLY_ADDS.includes(tool.name), idempotentHint: true, openWorldHint: false })
     }
   })
 

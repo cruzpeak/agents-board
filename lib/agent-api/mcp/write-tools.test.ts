@@ -31,6 +31,19 @@ const calls = {
 }
 vi.mock('../calls', async (original) => ({ ...(await original<typeof import('../calls')>()), ...calls }))
 
+// `requestHash` is the real one unless a test switches it to throw: that is how `prepareWrite` (the hash) is made to fail.
+const hashFails = { on: false }
+vi.mock('../idempotency', async (original) => {
+  const real = await original<typeof import('../idempotency')>()
+  return {
+    ...real,
+    requestHash: (...a: Parameters<typeof real.requestHash>) => {
+      if (hashFails.on) throw Object.assign(new Error('CAUSE-OF-THE-HASH-FAILURE'), { code: 'XX000' })
+      return real.requestHash(...a)
+    },
+  }
+})
+
 const OK = {
   ok: true,
   value: {
@@ -119,6 +132,7 @@ beforeEach(() => {
   calls.rateWindow.mockResolvedValue({ ok: true })
   calls.findCall.mockResolvedValue(null)
   calls.lockForWrite.mockResolvedValue(true)
+  hashFails.on = false
   logged.length = 0
   vi.spyOn(console, 'error').mockImplementation((...a: unknown[]) => void logged.push(a.map(String).join(' ')))
 })
@@ -435,6 +449,33 @@ describe('what the frame answers becomes a tool result with REST\'s body', () =>
     expect(parsed(r).error.code).toBe('unauthorized')
     expect(data.postComment).not.toHaveBeenCalled()
     expect(calls.recordCall).not.toHaveBeenCalled()
+  })
+
+  it('the exact rate check inside the transaction answers rate-limited when the pre-check passed, and runs and records nothing', async () => {
+    // The pre-check (outside the transaction) is told "ok"; the count under the project lock is told "over the limit".
+    calls.rateWindow.mockResolvedValueOnce({ ok: true }).mockResolvedValueOnce({ ok: false, retryAfter: 9 })
+    const r = await call()
+    expect(r.isError).toBe(true)
+    expect(parsed(r).error.code).toBe('rate-limited')
+    expect(parsed(r).error.retryAfter).toBe(9)
+    expect(calls.rateWindow).toHaveBeenCalledTimes(2)
+    expect(transaction).toHaveBeenCalledTimes(1)
+    expect(data.postComment, 'the data function ran past the rate limit').not.toHaveBeenCalled()
+    expect(calls.recordCall, 'a row was recorded past the rate limit').not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['the argument split', () => ({ card: 3, idempotencyKey: KEY, get body(): string { throw Object.assign(new Error('CAUSE-OF-THE-SPLIT-FAILURE'), { code: 'XX000' }) } })],
+    ['prepareWrite', () => { hashFails.on = true; return { card: 3, body: 'hi', idempotencyKey: KEY } }],
+  ])('a throw in %s is `internal` and says nothing of its cause, the answer or the log', async (_name, makeArgs) => {
+    const r = await run('post_message', makeArgs())
+    expect(r.isError).toBe(true)
+    expect(parsed(r).error.code).toBe('internal')
+    const shown = textOf(r) + logged.join('\n')
+    expect(shown.includes('CAUSE-OF-THE'), 'a word of the cause appears in the answer or the log').toBe(false)
+    expect(logged).toEqual(['agent mcp post_message failed: name=Error code=XX000'])
+    expect(transaction).not.toHaveBeenCalled()
+    expect(data.postComment).not.toHaveBeenCalled()
   })
 
   it.each(['55P03', '57014'])('a database timeout (%s) is the unavailable envelope, records nothing and logs nothing', async (code) => {
