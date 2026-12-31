@@ -302,3 +302,21 @@ const emptySchema = z.strictObject({})
 const EMPTY: Spec<typeof emptySchema> = { schema: emptySchema, fields: [], messages: {} }
 
 export const parseEmptyBody = (raw: Record<string, unknown>) => parseWith(EMPTY, raw)
+
+/**
+ * The strict schema of each body, for the MCP tools to declare as their `inputSchema` (`z.toJSONSchema`), so the schema a client
+ * is shown is the one the parse functions above enforce. Read only: parsing is always through the `parse…Body` functions.
+ */
+export const BODY_SCHEMAS = {
+  createCard: createCardSchema,
+  comment: commentSchema,
+  editCard: editCardSchema,
+  links: linksSchema,
+  criterion: criterionSchema,
+  removeCriterion: removeCriterionSchema,
+  move: moveSchema,
+  block: blockSchema,
+  question: questionSchema,
+  decision: decisionSchema,
+  empty: emptySchema,
+} as const

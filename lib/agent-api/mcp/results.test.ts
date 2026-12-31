@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { edgeResponse, refusalResponse, type ApiRefusal } from '../errors'
 import { MCP_CARD_CORE_BYTES } from '../read-limits'
 import type { CardOut } from '../shape'
-import { LONG_TEXT_FIELDS, cardAnswer, dataResult, edgeResult, errorResult, invalidResult, refusalResult } from './results'
+import { LONG_TEXT_FIELDS, cardAnswer, dataResult, edgeResult, errorResult, invalidResult, refusalResult, writeResult } from './results'
 import { DATA_PREFACE } from './text'
 
 describe('a data result', () => {
@@ -124,5 +124,48 @@ describe('the card answer', () => {
     const before = JSON.stringify(out)
     cardAnswer(out)
     expect(JSON.stringify(out)).toBe(before)
+  })
+})
+
+describe('a write result', () => {
+  const ok = { status: 201, body: { entry: { number: 7 }, tagged: { users: ['grok'], roles: [] } }, replayed: false }
+
+  it('is the REST body as the one text block, no data sentence, no isError', () => {
+    const r = writeResult(ok)
+    expect(r.isError).toBeUndefined()
+    expect(r.content).toEqual([{ type: 'text', text: JSON.stringify(ok.body) }])
+    expect(JSON.stringify(r)).not.toContain(DATA_PREFACE)
+  })
+
+  it('marks every status of 400 or more as a tool error carrying the stored envelope unchanged', () => {
+    for (const status of [400, 401, 403, 404, 409, 422, 429, 503]) {
+      const body = { error: { code: 'x', message: 'm', details: [1] } }
+      const r = writeResult({ status, body, replayed: false })
+      expect(r.isError, String(status)).toBe(true)
+      expect(JSON.parse(r.content[0]!.text)).toEqual(body)
+    }
+    expect(writeResult({ status: 399, body: {}, replayed: false }).isError).toBeUndefined()
+  })
+
+  it('puts retryAfter (seconds) inside the error of a rate limit, as the one place a tool answer can say it, and not in any other', () => {
+    const limited = writeResult({ status: 429, body: { error: { code: 'rate-limited', message: 'm' } }, replayed: false, retryAfter: 17 })
+    expect(JSON.parse(limited.content[0]!.text)).toEqual({ error: { code: 'rate-limited', message: 'm', retryAfter: 17 } })
+    const other = writeResult({ status: 422, body: { error: { code: 'archived', message: 'm' } }, replayed: false })
+    expect(JSON.parse(other.content[0]!.text).error.retryAfter).toBeUndefined()
+  })
+
+  it('adds "replayed": true beside the stored body of a replay, for a success and for a stored refusal, and only then', () => {
+    expect(JSON.parse(writeResult({ ...ok, replayed: true }).content[0]!.text)).toEqual({ ...ok.body, replayed: true })
+    const refusal = writeResult({ status: 422, body: { error: { code: 'archived', message: 'm' } }, replayed: true })
+    expect(refusal.isError).toBe(true)
+    expect(JSON.parse(refusal.content[0]!.text)).toEqual({ error: { code: 'archived', message: 'm' }, replayed: true })
+    expect(JSON.parse(writeResult(ok).content[0]!.text).replayed).toBeUndefined()
+  })
+
+  it('does not change the body it was given', () => {
+    const body = { error: { code: 'rate-limited', message: 'm' } }
+    const before = JSON.stringify(body)
+    writeResult({ status: 429, body, replayed: true, retryAfter: 3 })
+    expect(JSON.stringify(body)).toBe(before)
   })
 })

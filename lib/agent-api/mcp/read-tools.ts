@@ -22,13 +22,22 @@ import { TOOL_TEXT } from './text'
 
 export type Json = Record<string, unknown>
 
-/** What `tools/list` shows for a tool. Annotations are hints only; a read changes nothing and reaches nothing outside the board. */
+/**
+ * The annotations of a tool: hints only. A read changes nothing; a write changes the board (and nothing outside it), is safe to
+ * retry with its key, and is marked destructive unless it can only add (decision 63: the MCP meaning of `destructiveHint: false` is
+ * "only additive updates"). Neither reaches outside the board. The server grants nothing on a hint.
+ */
+export type ToolAnnotations =
+  | { readOnlyHint: true; openWorldHint: false }
+  | { readOnlyHint: false; destructiveHint: boolean; idempotentHint: true; openWorldHint: false }
+
+/** What `tools/list` shows for a tool. */
 export type ToolDefinition = {
   name: string
   title: string
   description: string
   inputSchema: Json
-  annotations: { readOnlyHint: true; openWorldHint: false }
+  annotations: ToolAnnotations
   run: (db: Db, agent: AgentContext, args: unknown) => Promise<ToolResult>
 }
 

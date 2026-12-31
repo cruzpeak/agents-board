@@ -42,12 +42,15 @@ export const callTool = (tx: Tx, token: string | undefined, name: string, args: 
 
 export type ToolAnswer = { isError: boolean; blocks: string[]; data: Record<string, any> | null; error: { code: string; message: string; [k: string]: unknown } | null } // eslint-disable-line @typescript-eslint/no-explicit-any
 
-/** A tool answer read apart: the text blocks, the JSON of the second block (a success) or the envelope of the first (a failure). */
+/**
+ * A tool answer read apart: the text blocks, the JSON of the second block of a read (after the data sentence) or the only block of a
+ * write, or the envelope of the first block of a failure.
+ */
 export async function answer(res: Response): Promise<ToolAnswer> {
   const body = (await res.json()) as { result?: { content: { type: string; text: string }[]; isError?: boolean } }
   const content = body.result?.content ?? []
   const blocks = content.map((c) => c.text)
   const isError = body.result?.isError === true
   if (isError) return { isError, blocks, data: null, error: JSON.parse(blocks[0]!).error }
-  return { isError, blocks, data: JSON.parse(blocks[1]!), error: null }
+  return { isError, blocks, data: JSON.parse(blocks[blocks.length - 1]!), error: null }
 }

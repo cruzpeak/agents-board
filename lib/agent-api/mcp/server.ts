@@ -4,6 +4,7 @@ import type { AgentContext } from '@/lib/agent-auth/authenticate'
 import type { Db } from '@/lib/db/types'
 import { describeHead } from '../frame'
 import { READ_TOOLS, type ToolDefinition } from './read-tools'
+import { WRITE_TOOLS } from './write-tools'
 import { SERVER_INSTRUCTIONS, SERVER_NAME, SERVER_VERSION } from './text'
 
 // One MCP server instance per request (the SDK's factory contract: nothing is kept between two requests). It is built for ONE
@@ -12,8 +13,8 @@ import { SERVER_INSTRUCTIONS, SERVER_NAME, SERVER_VERSION } from './text'
 // `Server` is used, not `McpServer.registerTool`, so the SDK hands a tool the raw `arguments` and does not validate them with a zod
 // message of its own: `read-args.ts` checks them with REST's rules and answers with REST's envelope.
 
-/** The tools in the order `tools/list` shows them. The part-two and part-three tools of task A10 join this list. */
-export const TOOLS: readonly ToolDefinition[] = READ_TOOLS
+/** The tools in the order `tools/list` shows them: the reads, then the writes. `wait_for_reply` (task A10-3) joins this list. */
+export const TOOLS: readonly ToolDefinition[] = Object.freeze([...READ_TOOLS, ...WRITE_TOOLS])
 
 const byName: ReadonlyMap<string, ToolDefinition> = new Map(TOOLS.map((tool) => [tool.name, tool]))
 

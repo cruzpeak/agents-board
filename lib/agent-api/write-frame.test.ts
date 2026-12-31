@@ -45,6 +45,10 @@ vi.mock('@/lib/threads/data', async (original) => ({ ...(await original<typeof i
 const { agentRoute } = await import('./frame')
 const { cardsPost, messagesPost } = await import('./handlers')
 const { BODY_READ_MS } = await import('./limits')
+const wf = await import('./write-frame')
+const { parseCommentBody } = await import('./bodies')
+const { requestHash } = await import('./idempotency')
+const { edgeResponse } = await import('./errors')
 
 const context: AgentContext = {
   actor: { id: '11111111-1111-4111-8111-111111111111' },
@@ -280,9 +284,105 @@ describe('the order of a write request', () => {
     expect(calls.recordCall).not.toHaveBeenCalled()
     expect(logged).toHaveLength(1)
     expect(logged[0]).toContain('agent api post-comment failed')
+    // Booleans with fixed messages: `token` is made at run time, and a failed `not.toContain` would print it into a public CI log.
     for (const s of [token, token.slice(4), KEY, text]) {
-      expect(body).not.toContain(s)
-      expect(logged[0]).not.toContain(s)
+      expect(body.includes(s), 'the answer holds the token, the key or the body text').toBe(false)
+      expect(logged[0]!.includes(s), 'the log line holds the token, the key or the body text').toBe(false)
     }
+  })
+})
+
+describe('the frame without HTTP: prepareWrite, executeWrite and resultResponse (task A10-2)', () => {
+  const { executeWrite, prepareWrite, resultResponse } = wf
+  const db = { transaction: (fn: (tx: unknown) => Promise<unknown>) => transaction(fn) } as never
+  const spec = (over: Partial<Parameters<typeof prepareWrite>[0]> = {}) =>
+    ({
+      op: 'post-comment',
+      via: 'mcp',
+      card: 3,
+      parse: parseCommentBody,
+      run: async () => ({ status: 201, body: { entry: { number: 7 } }, cardNumber: 3, entryNumber: 7 }),
+      ...over,
+    }) as Parameters<typeof prepareWrite>[0]
+  const prepared = (body: Record<string, unknown> = { body: 'hi' }, over = {}) => {
+    const p = prepareWrite(spec(over), KEY, body)
+    if (!p.ok) throw new Error('not prepared')
+    return p.prepared
+  }
+
+  it('prepareWrite parses with the spec and hashes with the operation, the numbers and the parsed body, as REST does', () => {
+    const p = prepared({ body: 'hi' })
+    expect(p.hash).toBe(requestHash({ op: 'post-comment', card: 3, body: { body: 'hi' } }))
+    expect(p.key).toBe(KEY)
+    expect(p.body).toEqual({ body: 'hi' })
+    expect(prepared({ body: 'hi' }, { criterion: 4 }).hash).not.toBe(p.hash)
+    expect(prepared({ body: 'hi' }, { entry: 4 }).hash).not.toBe(p.hash)
+    expect(prepared({ body: 'hi' }, { card: 4 }).hash).not.toBe(p.hash)
+  })
+
+  it('prepareWrite answers the parse function\'s fields for an invalid body and prepares nothing', () => {
+    const r = prepareWrite(spec(), KEY, { body: 5 })
+    expect(r).toEqual({ ok: false, fields: { body: 'Give the text as a string.' } })
+  })
+
+  it('executeWrite runs the whole frame for a prepared write and gives a result, never a Response', async () => {
+    const r = await executeWrite(db, context, prepared())
+    expect(r).toEqual({ status: 201, body: { entry: { number: 7 } }, replayed: false })
+    expect(calls.rateWindow).toHaveBeenCalled()
+    expect(calls.recordCall.mock.calls[0]![1]).toMatchObject({ via: 'mcp', operation: 'post-comment', cardNumber: 3, key: KEY })
+  })
+
+  it('executeWrite answers an edge failure with the body edgeResponse builds and the code that built it', async () => {
+    calls.rateWindow.mockResolvedValue({ ok: false, retryAfter: 17.2 } as never)
+    const r = await executeWrite(db, context, prepared())
+    expect(r).toMatchObject({ status: 429, edge: 'rate-limited', retryAfter: 18, replayed: false })
+    expect(r.body).toEqual(await edgeResponse('rate-limited', { retryAfter: 17.2 }).json())
+    calls.rateWindow.mockResolvedValue({ ok: true })
+    calls.lockForWrite.mockResolvedValue(false)
+    expect(await executeWrite(db, context, prepared())).toMatchObject({ status: 401, edge: 'unauthorized' })
+    calls.lockForWrite.mockResolvedValue(true)
+    calls.findCall.mockResolvedValue({ status: 201, requestHash: 'other', response: {} } as never)
+    expect(await executeWrite(db, context, prepared())).toMatchObject({ status: 422, edge: 'idempotency-key-reused' })
+  })
+
+  it('executeWrite counts the rate again inside the transaction: ok before it, over the limit under the lock is 429, and nothing runs or is recorded', async () => {
+    const run = vi.fn(async () => ({ status: 201, body: { entry: { number: 7 } }, cardNumber: 3, entryNumber: 7 }))
+    calls.rateWindow.mockResolvedValueOnce({ ok: true }).mockResolvedValueOnce({ ok: false, retryAfter: 9 } as never)
+    const r = await executeWrite(db, context, prepared({ body: 'hi' }, { run }))
+    expect(r).toMatchObject({ status: 429, edge: 'rate-limited', retryAfter: 9, replayed: false })
+    expect(calls.rateWindow).toHaveBeenCalledTimes(2)
+    expect(transaction).toHaveBeenCalledTimes(1)
+    expect(run, 'the data function ran past the rate limit').not.toHaveBeenCalled()
+    expect(calls.recordCall, 'a row was recorded past the rate limit').not.toHaveBeenCalled()
+  })
+
+  it('executeWrite retries a key race once and answers a timeout as unavailable, as REST does', async () => {
+    transaction.mockRejectedValueOnce(Object.assign(new Error('x'), { code: '23505', constraint_name: 'agent_api_writes_member_key_key' }))
+    expect(await executeWrite(db, context, prepared())).toEqual({ status: 201, body: { entry: { number: 7 } }, replayed: false })
+    expect(transaction).toHaveBeenCalledTimes(2)
+    transaction.mockRejectedValueOnce(Object.assign(new Error('canceling statement'), { code: '57014' }))
+    expect(await executeWrite(db, context, prepared())).toMatchObject({ status: 503, edge: 'unavailable' })
+  })
+
+  it('resultResponse gives REST the bytes it always sent: the body, no-store, Idempotent-Replayed on a replay', async () => {
+    const plain = resultResponse({ status: 201, body: { a: 1 }, replayed: false })
+    expect(plain.status).toBe(201)
+    expect(await plain.text()).toBe('{"a":1}')
+    expect(plain.headers.get('content-type')).toBe('application/json')
+    expect(plain.headers.get('cache-control')).toBe('no-store')
+    expect(plain.headers.get('idempotent-replayed')).toBeNull()
+    expect(resultResponse({ status: 201, body: {}, replayed: true }).headers.get('idempotent-replayed')).toBe('true')
+  })
+
+  it('resultResponse rebuilds an edge failure through edgeResponse, headers included (WWW-Authenticate, Retry-After)', async () => {
+    const same = async (a: Response, b: Response) => {
+      expect(a.status).toBe(b.status)
+      expect(await a.text()).toBe(await b.text())
+      expect([...a.headers].sort()).toEqual([...b.headers].sort())
+    }
+    await same(resultResponse({ status: 401, body: {}, replayed: false, edge: 'unauthorized' }), unauthorizedResponse())
+    await same(resultResponse({ status: 429, body: {}, replayed: false, edge: 'rate-limited', retryAfter: 18 }), edgeResponse('rate-limited', { retryAfter: 18 }))
+    await same(resultResponse({ status: 422, body: {}, replayed: false, edge: 'idempotency-key-reused' }), edgeResponse('idempotency-key-reused'))
+    await same(resultResponse({ status: 503, body: {}, replayed: false, edge: 'unavailable' }), edgeResponse('unavailable'))
   })
 })

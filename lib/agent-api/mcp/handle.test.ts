@@ -19,6 +19,28 @@ const agentB: AgentContext = { ...agentA, slug: 'other', projectId: '55555555-55
 
 const TOKEN_LIKE = 'aoa_SECRETSECRETSECRETSECRETSECRETSECRET1234'
 
+// The exact tool list, written out here and not derived from the code: a tool added or dropped fails this file.
+const READS = ['whoami', 'inbox', 'list_cards', 'get_card', 'get_card_text', 'get_criteria', 'get_messages']
+const WRITES = [
+  'dismiss',
+  'create_card',
+  'post_message',
+  'update_card',
+  'set_links',
+  'add_criterion',
+  'edit_criterion',
+  'remove_criterion',
+  'handoff',
+  'block',
+  'unblock',
+  'ask',
+  'answer',
+  'withdraw_question',
+  'ask_decision',
+  'withdraw_decision',
+]
+const LISTED = [...READS, ...WRITES]
+
 let transactions = 0
 let failWith: unknown = new Error(`password=hunter2 ${TOKEN_LIKE}`)
 const db = {
@@ -156,15 +178,21 @@ describe('the order of a request after authentication', () => {
 })
 
 describe('the 2026-07-28 revision', () => {
-  it('answers tools/list with the read tools as JSON, no session and no stream', async () => {
+  it('answers tools/list with the read and write tools as JSON, no session and no stream', async () => {
     const res = await handleMcp(db, agentA, modern('tools/list'))
     expect(res.status).toBe(200)
     expect(res.headers.get('content-type')).toContain('application/json')
     expectPlain(res)
     const body = await json(res)
-    expect(body.result.tools.map((t: { name: string }) => t.name)).toEqual(['whoami', 'inbox', 'list_cards', 'get_card', 'get_card_text', 'get_criteria', 'get_messages'])
+    expect(body.result.tools.map((t: { name: string }) => t.name)).toEqual(LISTED)
     expect(body.result.resultType).toBe('complete')
-    for (const tool of body.result.tools) expect(tool.annotations).toEqual({ readOnlyHint: true, openWorldHint: false })
+    for (const tool of body.result.tools) {
+      if (READS.includes(tool.name)) expect(tool.annotations, tool.name).toEqual({ readOnlyHint: true, openWorldHint: false })
+      else {
+        const onlyAdds = ['create_card', 'post_message', 'ask', 'ask_decision'].includes(tool.name)
+        expect(tool.annotations, tool.name).toEqual({ readOnlyHint: false, destructiveHint: !onlyAdds, idempotentHint: true, openWorldHint: false })
+      }
+    }
     expect(transactions).toBe(0)
   })
 
@@ -256,7 +284,7 @@ describe('the 2025 revision and earlier (served without a session, and without a
     expect(list.status).toBe(200)
     expect(list.headers.get('content-type')).toContain('application/json')
     expectPlain(list)
-    expect((await json(list)).result.tools).toHaveLength(7)
+    expect((await json(list)).result.tools.map((t: { name: string }) => t.name)).toEqual(LISTED)
     // A call whose card is not a number never reaches the database.
     const call = await handleMcp(db, agentA, legacy('tools/call', { name: 'get_card', arguments: { card: '12' } }, 3, { 'mcp-protocol-version': '2025-11-25' }))
     expect(call.status).toBe(200)

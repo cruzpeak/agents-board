@@ -282,10 +282,26 @@ describe('the MCP route (task A10)', () => {
     }
   })
 
-  it('has only read tools in part one: every tool is read only, and none is a write', async () => {
+  it('has seven read tools, which write nothing, and sixteen write tools, every one made by writeTool (so every one goes through the write frame)', async () => {
     const { TOOLS } = await import('@/lib/agent-api/mcp/server')
-    expect(TOOLS.length).toBe(7)
-    for (const tool of TOOLS) expect(tool.annotations.readOnlyHint, tool.name).toBe(true)
+    const { isWriteTool, WRITE_TOOLS } = await import('@/lib/agent-api/mcp/write-tools')
+    expect(TOOLS.length).toBe(23)
+    expect(WRITE_TOOLS.length).toBe(16)
+    for (const tool of TOOLS) {
+      if (tool.annotations.readOnlyHint) expect(isWriteTool(tool), `${tool.name} is a read tool made by writeTool`).toBe(false)
+      else expect(isWriteTool(tool), `${tool.name} is a write tool that was not made by writeTool`).toBe(true)
+    }
+    expect(TOOLS.filter((t) => t.annotations.readOnlyHint)).toHaveLength(7)
+  })
+
+  it('refuses as a write tool what writeTool did not make: a look-alike object, a copy of a tool, a function', async () => {
+    const { isWriteTool, WRITE_TOOLS } = await import('@/lib/agent-api/mcp/write-tools')
+    const first = WRITE_TOOLS[0]!
+    expect(isWriteTool({ ...first })).toBe(false)
+    expect(isWriteTool({ name: 'create_card', run: async () => ({ content: [] }) })).toBe(false)
+    expect(isWriteTool(async () => undefined)).toBe(false)
+    expect(isWriteTool(undefined)).toBe(false)
+    expect(isWriteTool(null)).toBe(false)
   })
 })
 

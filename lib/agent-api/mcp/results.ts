@@ -3,6 +3,7 @@ import { detailsOf, edgeResponse, messageFor, type ApiRefusal, type EdgeCode, ty
 import { jsonBytes } from '../budget'
 import { MCP_CARD_CORE_BYTES, MCP_GET_CARD_BYTES, MCP_READ_BUDGET, type ReadBudget } from '../read-limits'
 import type { CardOut } from '../shape'
+import type { WriteResult } from '../write-frame'
 import { DATA_PREFACE } from './text'
 
 // What a tool answers. A result is `content` of text blocks and, for a failure, `isError: true` (the 2026-07-28 tools page asks that
@@ -34,6 +35,25 @@ export const invalidResult = (fields: Record<string, string>): ToolResult =>
 /** A failure of the edge: the same envelope REST answers with, taken from the one place that builds it. */
 export async function edgeResult(code: Exclude<EdgeCode, 'rate-limited'>): Promise<ToolResult> {
   return { isError: true, content: [{ type: 'text', text: await edgeResponse(code).text() }] }
+}
+
+/**
+ * A write's answer, from the one `WriteResult` the write frame gives REST and MCP alike: the body REST would send, as the one text
+ * block (a write returns numbers, versions and flags, and at most the handles, role keys and stage keys it names, no free text
+ * written by members, so there is no data sentence). A status of 400 or more
+ * is a tool error with the REST envelope; `rate-limited` carries `retryAfter` (seconds) inside `error`, since a tool answer has no
+ * `Retry-After` header; a replay (the stored answer of an earlier call with the same key) adds `"replayed": true` beside the body,
+ * where REST has the `Idempotent-Replayed` header. Nothing else is added or dropped.
+ */
+export function writeResult(result: Pick<WriteResult, 'status' | 'body' | 'replayed' | 'retryAfter'>): ToolResult {
+  const failed = result.status >= 400
+  let sent: Record<string, unknown> = result.body
+  if (failed && result.retryAfter !== undefined && typeof sent.error === 'object' && sent.error !== null) {
+    sent = { ...sent, error: { ...(sent.error as Record<string, unknown>), retryAfter: result.retryAfter } }
+  }
+  // `replayed` is a top-level key beside the body; no REST success body has a key of that name (one that did would be overwritten here).
+  if (result.replayed) sent = { ...sent, replayed: true }
+  return { ...(failed ? { isError: true as const } : {}), content: [{ type: 'text', text: JSON.stringify(sent) }] }
 }
 
 /** The card's six long texts: what `get_card` may leave out and `get_card_text` returns whole. */

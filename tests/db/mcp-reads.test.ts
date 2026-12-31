@@ -197,7 +197,11 @@ describe('scope: the token\'s project is the only project', () => {
       expect(a).not.toContain(w.slug)
       expect(a).not.toContain(w.other.slug)
       const names = (JSON.parse(a).result.tools as { name: string }[]).map((t) => t.name)
-      expect(names).toEqual(['whoami', 'inbox', 'list_cards', 'get_card', 'get_card_text', 'get_criteria', 'get_messages'])
+      expect(names).toEqual([
+        'whoami', 'inbox', 'list_cards', 'get_card', 'get_card_text', 'get_criteria', 'get_messages',
+        'dismiss', 'create_card', 'post_message', 'update_card', 'set_links', 'add_criterion', 'edit_criterion', 'remove_criterion',
+        'handoff', 'block', 'unblock', 'ask', 'answer', 'withdraw_question', 'ask_decision', 'withdraw_decision',
+      ])
     })
   })
 })
