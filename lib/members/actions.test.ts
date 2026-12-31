@@ -105,6 +105,21 @@ describe('refusals of add-existing and enable (no browser can reach them: the sc
     await expect(addExistingAction('p', none, form())).rejects.toThrow('NEXT_NOT_FOUND')
   })
 
+  it('busy shows its own sentence (not the generic failure), keeps the form values and never says "Disabled." or "Enabled."', async () => {
+    const sentence = 'The agent is in the middle of a write. Nothing was changed. Try again in a few seconds.'
+    const values = { displayName: 'Kept', handle: 'kept', agentKind: 'grok', userId: '', roleIds: ['r1'] }
+    commands.submitDisableUser.mockResolvedValue(refusal('busy'))
+    const disabled = await disableAgentAction('u1', none, form({ displayName: 'Kept', handle: 'kept', agentKind: 'grok', roleIds: ['r1'] }))
+    expect(disabled.form).toBe(sentence)
+    expect(disabled.saved).toBeUndefined()
+    expect(disabled.values).toEqual(values)
+    expect(revalidatePath).not.toHaveBeenCalled()
+    commands.submitEnableUser.mockResolvedValue(refusal('busy'))
+    const enabled = await enableAgentAction('u1', none, form())
+    expect(enabled.form).toBe(sentence)
+    expect(enabled.saved).toBeUndefined()
+  })
+
   it('last-approver names the project, and an unexpected error becomes a message', async () => {
     commands.submitDisableUser.mockResolvedValue(refusal('last-approver', { projects: ['alpha'] }))
     expect((await disableAgentAction('u1', none, form())).form).toContain('Alpha Project')

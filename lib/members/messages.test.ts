@@ -8,6 +8,12 @@ describe('refusalMessage', () => {
     }
   })
 
+  it('busy says nothing was changed and to try again', () => {
+    expect(refusalMessage({ ok: false, reason: 'busy' })).toBe(
+      'The agent is in the middle of a write. Nothing was changed. Try again in a few seconds.',
+    )
+  })
+
   it('names the projects of a last-approver refusal, falling back to the slug', () => {
     const one = refusalMessage({ ok: false, reason: 'last-approver', projects: ['a'] }, { a: 'Alpha' })
     expect(one).toContain('at least one enabled Approver')

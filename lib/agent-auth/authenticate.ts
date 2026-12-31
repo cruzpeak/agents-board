@@ -100,15 +100,7 @@ export async function authenticateToken(db: AuthDb, authorization: string | null
   // a reason to refuse the request: a failure is logged as one redacted line.
   if (row.lastUsedAt === null || Date.now() - row.lastUsedAt.getTime() >= LAST_USED_EVERY_MS) {
     try {
-      await db
-        .update(agentTokens)
-        .set({ lastUsedAt: sql`now()` })
-        .where(
-          and(
-            eq(agentTokens.id, row.tokenId),
-            or(isNull(agentTokens.lastUsedAt), lt(agentTokens.lastUsedAt, sql`now() - interval '1 minute'`)),
-          ),
-        )
+      await touchLastUsed(db, row.tokenId)
     } catch (error) {
       console.error(`agent token last-used update failed: ${describeAuthFailure(error, authorization)}`)
     }
@@ -124,6 +116,25 @@ export async function authenticateToken(db: AuthDb, authorization: string | null
       memberId: row.memberId,
     },
   }
+}
+
+/**
+ * The bookkeeping of `last_used_at`: at most once a minute, and never on a revoked token. The lookup above saw the token unrevoked,
+ * but a revocation may commit before this UPDATE runs; under READ COMMITTED an UPDATE that waited on the revoking transaction
+ * re-checks its `where` on the new row version, so `revoked_at is null` here makes a revocation that committed first always win
+ * and the time never lands after `revoked_at`.
+ */
+export async function touchLastUsed(db: Pick<Tx, 'update'>, tokenId: string): Promise<void> {
+  await db
+    .update(agentTokens)
+    .set({ lastUsedAt: sql`now()` })
+    .where(
+      and(
+        eq(agentTokens.id, tokenId),
+        isNull(agentTokens.revokedAt),
+        or(isNull(agentTokens.lastUsedAt), lt(agentTokens.lastUsedAt, sql`now() - interval '1 minute'`)),
+      ),
+    )
 }
 
 export type RequestAuth = { ok: true; context: AgentContext } | { ok: false; response: Response }

@@ -27,6 +27,7 @@ This is the plan for the owner to approve. It starts when milestone 3 is closed 
 | A8e | A notice to the asker when someone else withdraws their question or Decision (decision 49) | Merged (#68) |
 | A9 | The owner's inbox screen | Merged (agents-office #69; brought into agents-board by #1) |
 | A9b | The board, the Decisions page and the inbox page refresh while open | Pull request #6, in review |
+| A10b | Hardening before agents poll (the owner's disable wins over an agent's writes; caps; read limits) | P1 in review (draft pull request) |
 | A10, A11, A12 | | Not started |
 | B1 to B5 | | Not started |
 
